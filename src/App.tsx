@@ -297,7 +297,7 @@ export default function App() {
         </section>
       </main>
 
-      <footer className="mt-auto border-t border-[#1E2836]/80 bg-[#0B0F14]">
+      <footer className="mt-auto border-t border-[#1E2836]/80 bg-[#0B0F14] pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-center sm:flex-row sm:px-6 sm:text-left lg:px-8">
           <p className="text-xs text-[#94A3B8]">
             Data: Hacker News, DEV.to, Mastodon, GitHub, TechCrunch, The Verge, VentureBeat

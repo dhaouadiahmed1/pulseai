@@ -27,7 +27,7 @@ export function Header({
   const updatedText = lastUpdated ? formatClockTime(lastUpdated) : '';
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#1E2836] bg-[#0B0F14]/92 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-[#1E2836] bg-[#0B0F14]/92 pt-[env(safe-area-inset-top)] backdrop-blur-md">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Top Row: Brand, Last Updated, Install, Refresh */}
         <div className="flex h-[52px] items-center justify-between gap-3 sm:h-14">
