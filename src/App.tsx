@@ -1,0 +1,312 @@
+import { SearchX } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FullErrorState, PartialErrorBanner } from './components/ErrorNotice';
+import { FeedCard } from './components/FeedCard';
+import { FeedToolbar } from './components/FeedToolbar';
+import { Header } from './components/Header';
+import { MastodonPostsSection, MastodonTagsRow } from './components/MastodonTrends';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { SkeletonGrid } from './components/SkeletonGrid';
+import { clearFeedCache, getCachedFeed, setCachedFeed } from './services/cache';
+import {
+  fetchAiNews,
+  fetchGitHubRepos,
+  fetchSocialTrends,
+  filterFeedItems,
+} from './services/feeds';
+import type {
+  FeedResult,
+  GitHubCategory,
+  GitHubMode,
+  GitHubTimeRange,
+  TabId,
+} from './types';
+
+function getCacheKey(
+  tab: TabId,
+  githubCategory: GitHubCategory,
+  githubMode: GitHubMode,
+  githubRange: GitHubTimeRange
+): string {
+  if (tab === 'github') return `github:${githubCategory}:${githubMode}:${githubRange}`;
+  return tab;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>('ai');
+  const [githubCategory, setGitHubCategory] = useState<GitHubCategory>('android');
+  const [githubMode, setGitHubMode] = useState<GitHubMode>('new');
+  const [githubRange, setGitHubRange] = useState<GitHubTimeRange>('week');
+  const [searchByTab, setSearchByTab] = useState<Record<TabId, string>>({
+    ai: '',
+    social: '',
+    github: '',
+  });
+  const [feedState, setFeedState] = useState<Record<string, FeedResult>>({});
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const activeKeyRef = useRef<string>('ai');
+
+  const currentKey = getCacheKey(activeTab, githubCategory, githubMode, githubRange);
+  activeKeyRef.current = currentKey;
+
+  const currentFeed = feedState[currentKey] ?? getCachedFeed(currentKey) ?? null;
+  const searchQuery = searchByTab[activeTab];
+
+  // Keep relative timestamps gently fresh every 60s
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const loadFeed = useCallback(
+    async (
+      tab: TabId,
+      category: GitHubCategory,
+      mode: GitHubMode,
+      range: GitHubTimeRange,
+      forceRefresh: boolean = false
+    ) => {
+      const key = getCacheKey(tab, category, mode, range);
+
+      if (!forceRefresh) {
+        const cached = getCachedFeed(key);
+        if (cached) {
+          setFeedState((prev) => (prev[key] === cached ? prev : { ...prev, [key]: cached }));
+          setLoadingKey((prev) => (prev === key ? null : prev));
+          return;
+        }
+      } else {
+        clearFeedCache(key);
+      }
+
+      const hasExistingData = Boolean(getCachedFeed(key) || feedState[key]?.items.length);
+      if (forceRefresh && hasExistingData) {
+        setRefreshingKey(key);
+      } else {
+        setLoadingKey(key);
+      }
+
+      try {
+        let result: FeedResult;
+        if (tab === 'ai') {
+          result = await fetchAiNews();
+        } else if (tab === 'social') {
+          result = await fetchSocialTrends();
+        } else {
+          result = await fetchGitHubRepos(category, range, mode);
+        }
+
+        const hasRateLimit = result.errors.some((e) => e.isRateLimit);
+        if (
+          result.items.length > 0 ||
+          (result.mastodonPosts?.length ?? 0) > 0 ||
+          (!hasRateLimit && result.errors.length === 0)
+        ) {
+          setCachedFeed(key, result);
+        }
+
+        setFeedState((prev) => ({ ...prev, [key]: result }));
+        setNowMs(Date.now());
+      } finally {
+        setLoadingKey((prev) => (prev === key ? null : prev));
+        setRefreshingKey((prev) => (prev === key ? null : prev));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  // Trigger fetch whenever active tab or GitHub filter changes (uses 10-min memory cache)
+  useEffect(() => {
+    void loadFeed(activeTab, githubCategory, githubMode, githubRange, false);
+  }, [activeTab, githubCategory, githubMode, githubRange, loadFeed]);
+
+  // Preload the other tabs in the background so switching is instant
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadFeed('social', 'android', 'new', 'week', false);
+      void loadFeed('github', 'android', 'new', 'week', false);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [loadFeed]);
+
+  const handleRefresh = useCallback(() => {
+    void loadFeed(activeTab, githubCategory, githubMode, githubRange, true);
+  }, [activeTab, githubCategory, githubMode, githubRange, loadFeed]);
+
+  const handleSearchChange = useCallback(
+    (value: string) => {
+      setSearchByTab((prev) => ({ ...prev, [activeTab]: value }));
+    },
+    [activeTab]
+  );
+
+  const isLoading = loadingKey === currentKey && !currentFeed;
+  const isRefreshing =
+    refreshingKey === currentKey || (loadingKey === currentKey && Boolean(currentFeed));
+
+  const filteredItems = useMemo(() => {
+    if (!currentFeed) return [];
+    return filterFeedItems(currentFeed.items, searchQuery);
+  }, [currentFeed, searchQuery]);
+
+  const filteredMastodonPosts = useMemo(() => {
+    if (activeTab !== 'social' || !currentFeed?.mastodonPosts) return [];
+    return filterFeedItems(currentFeed.mastodonPosts, searchQuery);
+  }, [activeTab, currentFeed, searchQuery]);
+
+  const mastodonTags = activeTab === 'social' ? currentFeed?.mastodonTags ?? [] : [];
+
+  const totalCount =
+    (currentFeed?.items.length ?? 0) +
+    (activeTab === 'social' ? currentFeed?.mastodonPosts?.length ?? 0 : 0);
+  const visibleCount = filteredItems.length + filteredMastodonPosts.length;
+
+  const showFullError =
+    !isLoading &&
+    currentFeed !== null &&
+    currentFeed.items.length === 0 &&
+    (currentFeed.mastodonPosts?.length ?? 0) === 0 &&
+    currentFeed.errors.length > 0;
+
+  const showPartialBanner =
+    !isLoading &&
+    currentFeed !== null &&
+    currentFeed.items.length > 0 &&
+    currentFeed.errors.length > 0;
+
+  const showEmptySearch =
+    !isLoading &&
+    currentFeed !== null &&
+    totalCount > 0 &&
+    visibleCount === 0 &&
+    searchQuery.trim().length > 0;
+
+  const showEmptyFeed =
+    !isLoading &&
+    currentFeed !== null &&
+    totalCount === 0 &&
+    currentFeed.errors.length === 0;
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#0B0F14] text-[#EDF2F7]">
+      <Header
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        lastUpdated={currentFeed?.fetchedAt ?? null}
+        isRefreshing={isRefreshing}
+        onRefresh={handleRefresh}
+      />
+
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8">
+        <section
+          key={`${activeTab}:${activeTab === 'github' ? `${githubCategory}:${githubMode}:${githubRange}` : ''}`}
+          role="tabpanel"
+          id={`panel-${activeTab}`}
+          aria-labelledby={`tab-${activeTab}`}
+          className="animate-panel-in"
+        >
+          <FeedToolbar
+            activeTab={activeTab}
+            searchQuery={searchQuery}
+            onSearchChange={handleSearchChange}
+            totalCount={totalCount}
+            visibleCount={visibleCount}
+            isLoading={isLoading}
+            githubCategory={githubCategory}
+            onGitHubCategoryChange={setGitHubCategory}
+            githubMode={githubMode}
+            onGitHubModeChange={setGitHubMode}
+            githubRange={githubRange}
+            onGitHubRangeChange={setGitHubRange}
+          />
+
+          {isLoading && <SkeletonGrid count={9} />}
+
+          {showFullError && currentFeed && (
+            <FullErrorState errors={currentFeed.errors} onRetry={handleRefresh} />
+          )}
+
+          {showPartialBanner && currentFeed && (
+            <PartialErrorBanner errors={currentFeed.errors} onRetry={handleRefresh} />
+          )}
+
+          {!isLoading && activeTab === 'social' && mastodonTags.length > 0 && (
+            <MastodonTagsRow tags={mastodonTags} />
+          )}
+
+          {showEmptySearch && (
+            <div className="mx-auto my-12 flex max-w-md flex-col items-center rounded-2xl border border-[#1E2836] bg-[#121821] px-6 py-8 text-center">
+              <SearchX className="h-8 w-8 text-[#64748B]" aria-hidden="true" />
+              <h2 className="mt-3 text-base font-semibold text-[#EDF2F7]">No matching items</h2>
+              <p className="mt-1.5 text-sm text-[#94A3B8]">
+                No results match &ldquo;{searchQuery.trim()}&rdquo; in this feed.
+              </p>
+              <button
+                type="button"
+                onClick={() => handleSearchChange('')}
+                className="mt-4 min-h-[40px] rounded-xl border border-[#1E2836] bg-[#171F2B] px-4 text-xs font-semibold text-[#2DD4BF] transition-colors hover:border-[#2DD4BF]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+              >
+                Clear search
+              </button>
+            </div>
+          )}
+
+          {showEmptyFeed && (
+            <div className="mx-auto my-12 flex max-w-md flex-col items-center rounded-2xl border border-[#1E2836] bg-[#121821] px-6 py-8 text-center">
+              <h2 className="text-base font-semibold text-[#EDF2F7]">Nothing found for this range</h2>
+              <p className="mt-1.5 text-sm text-[#94A3B8]">
+                Try expanding the time range or refreshing to check again.
+              </p>
+              {activeTab === 'github' && githubRange !== 'month' ? (
+                <button
+                  type="button"
+                  onClick={() => setGitHubRange(githubRange === 'day' ? 'week' : 'month')}
+                  className="mt-4 min-h-[40px] rounded-xl bg-[#2DD4BF] px-4 text-xs font-semibold text-[#0B0F14] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+                >
+                  {githubRange === 'day' ? 'Try This Week' : 'Try This Month'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  className="mt-4 min-h-[40px] rounded-xl border border-[#1E2836] bg-[#171F2B] px-4 text-xs font-semibold text-[#2DD4BF] transition-colors hover:border-[#2DD4BF]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+                >
+                  Refresh
+                </button>
+              )}
+            </div>
+          )}
+
+          {!isLoading && filteredItems.length > 0 && (
+            <div
+              data-testid="feed-grid"
+              className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+            >
+              {filteredItems.map((item, idx) => (
+                <FeedCard key={item.id} item={item} index={idx} nowMs={nowMs} />
+              ))}
+            </div>
+          )}
+
+          {!isLoading && activeTab === 'social' && filteredMastodonPosts.length > 0 && (
+            <MastodonPostsSection posts={filteredMastodonPosts} nowMs={nowMs} />
+          )}
+        </section>
+      </main>
+
+      <footer className="mt-auto border-t border-[#1E2836]/80 bg-[#0B0F14]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-center sm:flex-row sm:px-6 sm:text-left lg:px-8">
+          <p className="text-xs text-[#94A3B8]">
+            Data: Hacker News, DEV.to, Mastodon, GitHub, TechCrunch, The Verge, VentureBeat
+          </p>
+          <p className="font-mono text-[11px] text-[#64748B]">PulseAI</p>
+        </div>
+      </footer>
+
+      <OfflineIndicator />
+    </div>
+  );
+}

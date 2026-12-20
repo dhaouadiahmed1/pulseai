@@ -1,0 +1,241 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildGitHubSearchUrl,
+  combineAiNews,
+  combineSocialTrends,
+  filterFeedItems,
+  parseDevToArticles,
+  parseGitHubRepos,
+  parseHnHits,
+  parseMastodonStatuses,
+  parseMastodonTags,
+  parseRss2Json,
+} from './feeds';
+
+test('parseRss2Json parses items and strips HTML description', () => {
+  const items = parseRss2Json(
+    {
+      status: 'ok',
+      items: [
+        {
+          title: 'New AI Chip Announced',
+          link: 'https://techcrunch.com/2026/12/ai-chip/',
+          pubDate: '2026-12-20 10:00:00',
+          description: '<p>Faster inference &amp; lower power.</p>',
+        },
+      ],
+    },
+    'techcrunch',
+    'TechCrunch'
+  );
+  assert.equal(items.length, 1);
+  assert.equal(items[0].sourceLabel, 'TechCrunch');
+  assert.equal(items[0].description, 'Faster inference & lower power.');
+  assert.equal(items[0].publishedAt, Date.UTC(2026, 11, 20, 10, 0, 0));
+});
+
+test('parseHnHits uses discussion URL and strips bare URLs from story_text', () => {
+  const items = parseHnHits({
+    hits: [
+      {
+        objectID: '12345',
+        title: 'Ask HN: Best local LLM setup?',
+        url: null,
+        points: 180,
+        num_comments: 92,
+        created_at: '2026-12-20T09:00:00Z',
+        story_text: 'See also https://example.com/very/long/raw/url/link',
+      },
+    ],
+  });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].url, 'https://news.ycombinator.com/item?id=12345');
+  assert.equal(items[0].points, 180);
+  assert.equal(items[0].comments, 92);
+  assert.equal(items[0].description, '');
+});
+
+test('parseDevToArticles maps fields, cover image, author, and tags', () => {
+  const items = parseDevToArticles([
+    {
+      id: 99,
+      title: 'Compose Tips for 2026',
+      description: 'Practical Android UI patterns.',
+      url: 'https://dev.to/alice/compose-tips',
+      published_at: '2026-12-19T12:00:00Z',
+      public_reactions_count: 340,
+      comments_count: 28,
+      cover_image: 'https://media.dev.to/cover.png',
+      user: { name: 'Alice Dev' },
+      tag_list: ['android', 'kotlin', 'compose', 'extra'],
+    },
+  ]);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].source, 'devto');
+  assert.equal(items[0].subLabel, 'Alice Dev');
+  assert.equal(items[0].points, 340);
+  assert.equal(items[0].comments, 28);
+  assert.equal(items[0].coverImage, 'https://media.dev.to/cover.png');
+  assert.deepEqual(items[0].topics, ['android', 'kotlin', 'compose']);
+});
+
+test('parseMastodonTags and parseMastodonStatuses strip HTML and extract counts', () => {
+  const tags = parseMastodonTags([
+    { name: 'AI', url: 'https://mastodon.social/tags/AI', history: [{ uses: '420' }] },
+    { name: '', url: 'https://mastodon.social/tags/empty' },
+  ]);
+  assert.equal(tags.length, 1);
+  assert.equal(tags[0].name, 'AI');
+  assert.equal(tags[0].uses, 420);
+
+  const posts = parseMastodonStatuses([
+    {
+      id: 'm1',
+      url: 'https://mastodon.social/@bob/1',
+      created_at: '2026-12-20T08:00:00Z',
+      content: '<p>Loving open source <strong>Kotlin</strong> tools!</p>',
+      favourites_count: 150,
+      reblogs_count: 42,
+      account: { display_name: 'Bob', acct: 'bob' },
+    },
+  ]);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].title, 'Bob');
+  assert.equal(posts[0].description, 'Loving open source Kotlin tools!');
+  assert.equal(posts[0].points, 150);
+  assert.equal(posts[0].reblogs, 42);
+});
+
+test('combineAiNews deduplicates by URL and sorts newest first', () => {
+  const older = {
+    id: 'a',
+    title: 'Older Story',
+    url: 'https://example.com/same?utm_source=hn',
+    source: 'hackernews' as const,
+    sourceLabel: 'Hacker News',
+    description: '',
+    publishedAt: 100,
+  };
+  const newer = {
+    id: 'b',
+    title: 'Newer Story',
+    url: 'https://example.com/new',
+    source: 'verge' as const,
+    sourceLabel: 'The Verge',
+    description: '',
+    publishedAt: 200,
+  };
+  const duplicate = { ...older, id: 'c', url: 'https://example.com/same' };
+  const combined = combineAiNews([[older], [newer, duplicate]]);
+  assert.deepEqual(
+    combined.map((i) => i.id),
+    ['b', 'a']
+  );
+});
+
+test('combineSocialTrends merges HN + DEV.to and sorts by popularity', () => {
+  const lower = {
+    id: 'low',
+    title: 'Low',
+    url: 'https://example.com/low',
+    source: 'hackernews' as const,
+    sourceLabel: 'Hacker News',
+    description: '',
+    publishedAt: 500,
+    points: 50,
+    comments: 10,
+  };
+  const higher = {
+    id: 'high',
+    title: 'High',
+    url: 'https://example.com/high',
+    source: 'devto' as const,
+    sourceLabel: 'DEV.to',
+    description: '',
+    publishedAt: 100,
+    points: 400,
+    comments: 120,
+  };
+  const dup = { ...lower, id: 'dup' };
+  const sorted = combineSocialTrends([[lower], [higher, dup]]);
+  assert.deepEqual(
+    sorted.map((i) => i.id),
+    ['high', 'low']
+  );
+});
+
+test('buildGitHubSearchUrl supports New and Active modes for Android and Coding Tools', () => {
+  const now = Date.UTC(2026, 11, 20, 12, 0, 0);
+  assert.equal(
+    buildGitHubSearchUrl('android', 'week', 'new', now),
+    'https://api.github.com/search/repositories?q=topic:android+created:>2026-12-13+stars:>20+forks:>2&sort=stars&order=desc&per_page=30'
+  );
+  assert.equal(
+    buildGitHubSearchUrl('coding', 'month', 'new', now),
+    'https://api.github.com/search/repositories?q=created:>2026-11-20+stars:>50+forks:>2&sort=stars&order=desc&per_page=30'
+  );
+  assert.equal(
+    buildGitHubSearchUrl('android', 'week', 'active', now),
+    'https://api.github.com/search/repositories?q=topic:android+pushed:>2026-12-13+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30'
+  );
+  assert.equal(
+    buildGitHubSearchUrl('coding', 'day', 'active', now),
+    'https://api.github.com/search/repositories?q=pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30'
+  );
+
+  const repos = parseGitHubRepos(
+    {
+      items: [
+        {
+          id: 7,
+          full_name: 'acme/compose-kit',
+          html_url: 'https://github.com/acme/compose-kit',
+          description: 'UI components for Android',
+          stargazers_count: 1450,
+          forks_count: 120,
+          language: 'Kotlin',
+          topics: ['android', 'compose', 'kotlin', 'ui', 'extra'],
+          created_at: '2026-01-01T00:00:00Z',
+          pushed_at: '2026-12-19T12:00:00Z',
+          owner: { login: 'acme', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' },
+        },
+      ],
+    },
+    'active'
+  );
+  assert.equal(repos.length, 1);
+  assert.equal(repos[0].stars, 1450);
+  assert.equal(repos[0].language, 'Kotlin');
+  assert.equal(repos[0].topics?.length, 4);
+  assert.equal(repos[0].publishedAt, Date.UTC(2026, 11, 19, 12, 0, 0));
+});
+
+test('filterFeedItems matches across title, description, source, language, and topics', () => {
+  const sample = [
+    {
+      id: '1',
+      title: 'Jetpack Compose 2.0',
+      url: 'https://example.com/1',
+      source: 'github' as const,
+      sourceLabel: 'GitHub',
+      description: 'Modern Android toolkit',
+      publishedAt: 100,
+      language: 'Kotlin',
+      topics: ['android', 'compose'],
+    },
+    {
+      id: '2',
+      title: 'Open source LLM router',
+      url: 'https://example.com/2',
+      source: 'devto' as const,
+      sourceLabel: 'DEV.to',
+      description: 'Fast proxy in Rust',
+      publishedAt: 200,
+    },
+  ];
+  assert.equal(filterFeedItems(sample, 'kotlin compose').length, 1);
+  assert.equal(filterFeedItems(sample, 'dev.to rust').length, 1);
+  assert.equal(filterFeedItems(sample, 'nonexistent').length, 0);
+  assert.equal(filterFeedItems(sample, '   ').length, 2);
+});

@@ -1,0 +1,612 @@
+import type {
+  FeedItem,
+  FeedResult,
+  GitHubCategory,
+  GitHubMode,
+  GitHubTimeRange,
+  MastodonTag,
+  SourceError,
+  SourceId,
+} from '../types';
+import {
+  computeGitHubDate,
+  deduplicateByUrl,
+  extractDomain,
+  formatClockTime,
+  safeExternalUrl,
+  stripHtml,
+  truncateText,
+} from '../utils/format';
+
+const FETCH_TIMEOUT_MS = 10_000;
+
+export const RSS_FEEDS: ReadonlyArray<{ source: SourceId; label: string; url: string }> = [
+  {
+    source: 'techcrunch',
+    label: 'TechCrunch',
+    url: 'https://techcrunch.com/category/artificial-intelligence/feed/',
+  },
+  {
+    source: 'verge',
+    label: 'The Verge',
+    url: 'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml',
+  },
+  {
+    source: 'venturebeat',
+    label: 'VentureBeat',
+    url: 'https://venturebeat.com/category/ai/feed/',
+  },
+];
+
+export const DEVTO_TAGS: ReadonlyArray<string> = ['ai', 'android', 'programming'];
+
+interface Rss2JsonItem {
+  title?: string;
+  link?: string;
+  pubDate?: string;
+  description?: string;
+  content?: string;
+  guid?: string;
+}
+
+interface Rss2JsonResponse {
+  status?: string;
+  message?: string;
+  items?: Rss2JsonItem[];
+}
+
+interface HnHit {
+  objectID?: string;
+  title?: string;
+  url?: string | null;
+  points?: number | null;
+  num_comments?: number | null;
+  created_at?: string;
+  story_text?: string | null;
+}
+
+interface HnResponse {
+  hits?: HnHit[];
+}
+
+interface DevToArticle {
+  id?: number;
+  title?: string;
+  description?: string | null;
+  url?: string;
+  published_at?: string;
+  public_reactions_count?: number;
+  comments_count?: number;
+  cover_image?: string | null;
+  user?: {
+    name?: string;
+    username?: string;
+  };
+  tag_list?: string[] | string;
+}
+
+interface MastodonTagResponse {
+  name?: string;
+  url?: string;
+  history?: Array<{ uses?: string }>;
+}
+
+interface MastodonStatusResponse {
+  id?: string;
+  url?: string;
+  uri?: string;
+  created_at?: string;
+  content?: string;
+  favourites_count?: number;
+  reblogs_count?: number;
+  replies_count?: number;
+  account?: {
+    display_name?: string;
+    acct?: string;
+    username?: string;
+    avatar_static?: string;
+  };
+}
+
+interface GitHubRepo {
+  id?: number;
+  full_name?: string;
+  html_url?: string;
+  description?: string | null;
+  stargazers_count?: number;
+  forks_count?: number;
+  language?: string | null;
+  topics?: string[];
+  created_at?: string;
+  pushed_at?: string;
+  updated_at?: string;
+  owner?: {
+    login?: string;
+    avatar_url?: string;
+  };
+}
+
+interface GitHubSearchResponse {
+  items?: GitHubRepo[];
+  message?: string;
+}
+
+function parseDateMs(raw?: string): number {
+  if (!raw) return 0;
+  // rss2json sometimes returns "YYYY-MM-DD HH:mm:ss" (UTC without Z)
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw.trim())
+    ? `${raw.trim().replace(' ', 'T')}Z`
+    : raw;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function parseRss2Json(
+  payload: Rss2JsonResponse,
+  source: SourceId,
+  sourceLabel: string
+): FeedItem[] {
+  if (payload.status && payload.status !== 'ok') {
+    throw new Error(payload.message || `Failed to load ${sourceLabel} feed`);
+  }
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  const results: FeedItem[] = [];
+  for (const item of items) {
+    const title = stripHtml(item.title ?? '');
+    const url = safeExternalUrl(item.link ?? '');
+    if (!title || url === '#') continue;
+    const rawDesc = item.description || item.content || '';
+    const description = truncateText(stripHtml(rawDesc), 165);
+    results.push({
+      id: `${source}:${item.guid || url}`,
+      title,
+      url,
+      source,
+      sourceLabel,
+      description,
+      publishedAt: parseDateMs(item.pubDate),
+      domain: extractDomain(url),
+    });
+  }
+  return results;
+}
+
+export function parseHnHits(payload: HnResponse, idPrefix: string = 'hn'): FeedItem[] {
+  const hits = Array.isArray(payload.hits) ? payload.hits : [];
+  const results: FeedItem[] = [];
+  for (const hit of hits) {
+    const title = (hit.title ?? '').trim();
+    if (!title) continue;
+    const fallbackDiscussion = hit.objectID
+      ? `https://news.ycombinator.com/item?id=${hit.objectID}`
+      : '';
+    const rawUrl = hit.url && hit.url.trim().length > 0 ? hit.url : fallbackDiscussion;
+    const url = safeExternalUrl(rawUrl);
+    if (url === '#') continue;
+    const cleanStoryText = hit.story_text
+      ? stripHtml(hit.story_text).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim()
+      : '';
+    const description =
+      cleanStoryText.length > 18 ? truncateText(cleanStoryText, 160) : '';
+    results.push({
+      id: `${idPrefix}:${hit.objectID || url}`,
+      title,
+      url,
+      source: 'hackernews',
+      sourceLabel: 'Hacker News',
+      description,
+      publishedAt: parseDateMs(hit.created_at),
+      points: typeof hit.points === 'number' ? hit.points : 0,
+      comments: typeof hit.num_comments === 'number' ? hit.num_comments : 0,
+      domain: extractDomain(url),
+    });
+  }
+  return results;
+}
+
+export function parseDevToArticles(articles: DevToArticle[]): FeedItem[] {
+  if (!Array.isArray(articles)) return [];
+  const results: FeedItem[] = [];
+  for (const article of articles) {
+    const title = stripHtml(article.title ?? '');
+    const url = safeExternalUrl(article.url ?? '');
+    if (!title || url === '#') continue;
+    const tags = Array.isArray(article.tag_list)
+      ? article.tag_list.slice(0, 3)
+      : typeof article.tag_list === 'string'
+        ? article.tag_list
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean)
+            .slice(0, 3)
+        : [];
+    const cover = article.cover_image ? safeExternalUrl(article.cover_image) : '#';
+    results.push({
+      id: `devto:${article.id ?? url}`,
+      title,
+      url,
+      source: 'devto',
+      sourceLabel: 'DEV.to',
+      subLabel: article.user?.name || article.user?.username || undefined,
+      description: truncateText(stripHtml(article.description ?? ''), 165),
+      publishedAt: parseDateMs(article.published_at),
+      points:
+        typeof article.public_reactions_count === 'number'
+          ? article.public_reactions_count
+          : 0,
+      comments: typeof article.comments_count === 'number' ? article.comments_count : 0,
+      coverImage: cover !== '#' ? cover : undefined,
+      topics: tags,
+      domain: 'dev.to',
+    });
+  }
+  return results;
+}
+
+export function parseMastodonTags(tags: MastodonTagResponse[]): MastodonTag[] {
+  if (!Array.isArray(tags)) return [];
+  const results: MastodonTag[] = [];
+  for (const tag of tags) {
+    const name = (tag.name ?? '').trim();
+    const url = safeExternalUrl(tag.url ?? '');
+    if (!name || url === '#') continue;
+    const recentUses = Number.parseInt(tag.history?.[0]?.uses ?? '0', 10);
+    results.push({
+      name,
+      url,
+      uses: Number.isFinite(recentUses) ? recentUses : 0,
+    });
+  }
+  return results;
+}
+
+export function parseMastodonStatuses(statuses: MastodonStatusResponse[]): FeedItem[] {
+  if (!Array.isArray(statuses)) return [];
+  const results: FeedItem[] = [];
+  for (const status of statuses) {
+    const url = safeExternalUrl(status.url ?? status.uri ?? '');
+    const cleanText = stripHtml(status.content ?? '');
+    if (!cleanText || url === '#') continue;
+    const displayName =
+      (status.account?.display_name ?? '').trim() ||
+      (status.account?.acct ?? '').trim() ||
+      (status.account?.username ?? '').trim() ||
+      'Mastodon user';
+    const avatar = status.account?.avatar_static
+      ? safeExternalUrl(status.account.avatar_static)
+      : '#';
+    results.push({
+      id: `mastodon:${status.id ?? url}`,
+      title: displayName,
+      url,
+      source: 'mastodon',
+      sourceLabel: 'Mastodon',
+      subLabel: status.account?.acct ? `@${status.account.acct}` : undefined,
+      description: truncateText(cleanText, 220),
+      publishedAt: parseDateMs(status.created_at),
+      points: typeof status.favourites_count === 'number' ? status.favourites_count : 0,
+      reblogs: typeof status.reblogs_count === 'number' ? status.reblogs_count : 0,
+      comments: typeof status.replies_count === 'number' ? status.replies_count : 0,
+      ownerAvatar: avatar !== '#' ? avatar : undefined,
+      ownerLogin: displayName,
+      domain: extractDomain(url),
+    });
+  }
+  return results;
+}
+
+export function parseGitHubRepos(
+  payload: GitHubSearchResponse,
+  mode: GitHubMode = 'new'
+): FeedItem[] {
+  const repos = Array.isArray(payload.items) ? payload.items : [];
+  const results: FeedItem[] = [];
+  for (const repo of repos) {
+    const fullName = (repo.full_name ?? '').trim();
+    const url = safeExternalUrl(repo.html_url ?? '');
+    if (!fullName || url === '#') continue;
+    // Spam filter: fake-starred repos abusing topics (e.g. epic-games) and
+    // brand-new repos with many stars but zero forks.
+    const repoTopics = Array.isArray(repo.topics) ? repo.topics : [];
+    if (repoTopics.includes('epic-games')) continue;
+    const starCount = typeof repo.stargazers_count === 'number' ? repo.stargazers_count : 0;
+    const forkCount = typeof repo.forks_count === 'number' ? repo.forks_count : 0;
+    if (mode === 'new' && forkCount === 0 && starCount > 100) continue;
+    const timestamp =
+      mode === 'active'
+        ? repo.pushed_at || repo.updated_at || repo.created_at
+        : repo.created_at || repo.updated_at;
+    results.push({
+      id: `github:${repo.id ?? fullName}`,
+      title: fullName,
+      url,
+      source: 'github',
+      sourceLabel: 'GitHub',
+      description: truncateText((repo.description ?? '').trim(), 165),
+      publishedAt: parseDateMs(timestamp),
+      stars: typeof repo.stargazers_count === 'number' ? repo.stargazers_count : 0,
+      forks: typeof repo.forks_count === 'number' ? repo.forks_count : 0,
+      language: repo.language ?? undefined,
+      ownerAvatar: repo.owner?.avatar_url ? safeExternalUrl(repo.owner.avatar_url) : undefined,
+      ownerLogin: repo.owner?.login ?? undefined,
+      topics: Array.isArray(repo.topics) ? repo.topics.slice(0, 4) : [],
+    });
+  }
+  return results;
+}
+
+export function combineAiNews(itemLists: FeedItem[][]): FeedItem[] {
+  const merged = deduplicateByUrl(itemLists.flat());
+  return merged.sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0));
+}
+
+export function combineSocialTrends(itemLists: FeedItem[][]): FeedItem[] {
+  const merged = deduplicateByUrl(itemLists.flat());
+  // Sort by popularity (points/reactions with light weight for comment engagement)
+  return merged.sort((a, b) => {
+    const scoreA = (a.points ?? 0) + (a.comments ?? 0) * 0.5;
+    const scoreB = (b.points ?? 0) + (b.comments ?? 0) * 0.5;
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    return (b.publishedAt || 0) - (a.publishedAt || 0);
+  });
+}
+
+export function filterFeedItems(items: FeedItem[], query: string): FeedItem[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return items;
+  const terms = normalized.split(/\s+/).filter(Boolean);
+  return items.filter((item) => {
+    const haystack = [
+      item.title,
+      item.description,
+      item.sourceLabel,
+      item.subLabel ?? '',
+      item.language ?? '',
+      item.domain ?? '',
+      ...(item.topics ?? []),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+}
+
+async function fetchJsonWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function fetchAiNews(): Promise<FeedResult> {
+  const rssTasks = RSS_FEEDS.map(async (feed) => {
+    const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed.url)}`;
+    const response = await fetchJsonWithTimeout(endpoint);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const data = (await response.json()) as Rss2JsonResponse;
+    return { label: feed.label, items: parseRss2Json(data, feed.source, feed.label) };
+  });
+
+  const hnTask = (async () => {
+    const thirtyDaysAgoSec = Math.floor((Date.now() - 30 * 24 * 60 * 60 * 1000) / 1000);
+    const response = await fetchJsonWithTimeout(
+      `https://hn.algolia.com/api/v1/search?query=AI&tags=story&numericFilters=created_at_i>${thirtyDaysAgoSec}&hitsPerPage=20`
+    );
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const data = (await response.json()) as HnResponse;
+    return { label: 'Hacker News', items: parseHnHits(data, 'hn-ai') };
+  })();
+
+  const sourceLabels = [...RSS_FEEDS.map((f) => f.label), 'Hacker News'];
+  const settled = await Promise.allSettled([...rssTasks, hnTask]);
+
+  const itemLists: FeedItem[][] = [];
+  const errors: SourceError[] = [];
+
+  settled.forEach((result, index) => {
+    const sourceLabel = sourceLabels[index];
+    if (result.status === 'fulfilled') {
+      itemLists.push(result.value.items);
+    } else {
+      errors.push({
+        source: sourceLabel,
+        message: `Could not reach ${sourceLabel}.`,
+      });
+    }
+  });
+
+  return {
+    items: combineAiNews(itemLists),
+    errors,
+    fetchedAt: Date.now(),
+  };
+}
+
+export async function fetchSocialTrends(): Promise<FeedResult> {
+  const hnTask = (async () => {
+    const response = await fetchJsonWithTimeout(
+      'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30'
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = (await response.json()) as HnResponse;
+    return parseHnHits(data, 'hn-front');
+  })();
+
+  const fetchDevToTags = async (): Promise<FeedItem[][]> => {
+    const lists: FeedItem[][] = [];
+    for (let i = 0; i < DEVTO_TAGS.length; i += 1) {
+      if (i > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      const tag = DEVTO_TAGS[i];
+      try {
+        const response = await fetchJsonWithTimeout(
+          `https://dev.to/api/articles?tag=${encodeURIComponent(tag)}&top=7&per_page=15`
+        );
+        if (!response.ok) continue;
+        const data = (await response.json()) as DevToArticle[];
+        lists.push(parseDevToArticles(data));
+      } catch {
+        // Ignore individual DEV.to tag failure quietly so remaining sources still render
+      }
+    }
+    return lists;
+  };
+
+  const mastodonTagsTask = (async (): Promise<MastodonTag[]> => {
+    const response = await fetchJsonWithTimeout(
+      'https://mastodon.social/api/v1/trends/tags?limit=10'
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = (await response.json()) as MastodonTagResponse[];
+    return parseMastodonTags(data);
+  })();
+
+  const mastodonStatusesTask = (async (): Promise<FeedItem[]> => {
+    const response = await fetchJsonWithTimeout(
+      'https://mastodon.social/api/v1/trends/statuses?limit=10'
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = (await response.json()) as MastodonStatusResponse[];
+    return parseMastodonStatuses(data);
+  })();
+
+  const [hnSettled, devSettled, tagsSettled, statusesSettled] =
+    await Promise.allSettled([
+      hnTask,
+      fetchDevToTags(),
+      mastodonTagsTask,
+      mastodonStatusesTask,
+    ]);
+
+  const itemLists: FeedItem[][] = [];
+  const errors: SourceError[] = [];
+
+  if (hnSettled.status === 'fulfilled') {
+    itemLists.push(hnSettled.value);
+  }
+  if (devSettled.status === 'fulfilled') {
+    itemLists.push(...devSettled.value);
+  }
+
+  // Mastodon sections fail silently as requested
+  const mastodonTags = tagsSettled.status === 'fulfilled' ? tagsSettled.value : [];
+  const mastodonPosts =
+    statusesSettled.status === 'fulfilled' ? statusesSettled.value : [];
+
+  const mergedItems = combineSocialTrends(itemLists);
+
+  if (mergedItems.length === 0 && mastodonPosts.length === 0 && mastodonTags.length === 0) {
+    errors.push({
+      source: 'Social Trends',
+      message: 'Could not reach Hacker News or DEV.to. Please try again.',
+    });
+  }
+
+  return {
+    items: mergedItems,
+    errors,
+    fetchedAt: Date.now(),
+    mastodonTags,
+    mastodonPosts,
+  };
+}
+
+export function buildGitHubSearchUrl(
+  category: GitHubCategory,
+  range: GitHubTimeRange,
+  mode: GitHubMode = 'new',
+  nowMs?: number
+): string {
+  const dateStr = computeGitHubDate(range, nowMs);
+  let query: string;
+  if (mode === 'active') {
+    query =
+      category === 'android'
+        ? `topic:android+pushed:>${dateStr}+stars:>100+forks:>5+archived:false`
+        : `pushed:>${dateStr}+stars:>100+forks:>5+archived:false`;
+  } else {
+    query =
+      category === 'android'
+        ? `topic:android+created:>${dateStr}+stars:>20+forks:>2`
+        : `created:>${dateStr}+stars:>50+forks:>2`;
+  }
+  return `https://api.github.com/search/repositories?q=${query}&sort=stars&order=desc&per_page=30`;
+}
+
+export async function fetchGitHubRepos(
+  category: GitHubCategory,
+  range: GitHubTimeRange,
+  mode: GitHubMode = 'new'
+): Promise<FeedResult> {
+  const url = buildGitHubSearchUrl(category, range, mode);
+  const fetchedAt = Date.now();
+  try {
+    const response = await fetchJsonWithTimeout(url, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+
+    if (response.status === 403) {
+      const resetHeader = response.headers.get('x-ratelimit-reset');
+      let resetNote = 'Please try again in a few minutes.';
+      if (resetHeader) {
+        const resetMs = Number.parseInt(resetHeader, 10) * 1000;
+        if (Number.isFinite(resetMs) && resetMs > Date.now()) {
+          resetNote = `Resets around ${formatClockTime(resetMs)}.`;
+        }
+      }
+      return {
+        items: [],
+        errors: [
+          {
+            source: 'GitHub',
+            message: `GitHub API rate limit reached (403). Unauthenticated requests are limited to 60 per hour. ${resetNote}`,
+            isRateLimit: true,
+          },
+        ],
+        fetchedAt,
+      };
+    }
+
+    if (!response.ok) {
+      return {
+        items: [],
+        errors: [
+          {
+            source: 'GitHub',
+            message: `GitHub search returned an error (HTTP ${response.status}).`,
+          },
+        ],
+        fetchedAt,
+      };
+    }
+
+    const data = (await response.json()) as GitHubSearchResponse;
+    return {
+      items: parseGitHubRepos(data, mode),
+      errors: [],
+      fetchedAt,
+    };
+  } catch {
+    return {
+      items: [],
+      errors: [
+        {
+          source: 'GitHub',
+          message: 'Could not reach GitHub. Check your connection and try again.',
+        },
+      ],
+      fetchedAt,
+    };
+  }
+}

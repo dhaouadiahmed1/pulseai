@@ -1,0 +1,69 @@
+import { Hash } from 'lucide-react';
+import type { FeedItem, MastodonTag } from '../types';
+import { formatCompactNumber } from '../utils/format';
+import { FeedCard } from './FeedCard';
+
+interface MastodonTagsRowProps {
+  tags: MastodonTag[];
+}
+
+export function MastodonTagsRow({ tags }: MastodonTagsRowProps) {
+  if (tags.length === 0) return null;
+
+  return (
+    <section aria-label="Trending Mastodon hashtags" className="mb-5">
+      <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[#A5B4FC]">
+        <Hash className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Trending on Mastodon</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {tags.map((tag) => (
+          <a
+            key={tag.name}
+            href={tag.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[#6364FF]/28 bg-[#121821] px-3 text-xs font-medium text-[#EDF2F7] whitespace-nowrap transition-colors hover:border-[#818CF8]/60 hover:bg-[#171F2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+          >
+            <span className="text-[#A5B4FC]">#{tag.name}</span>
+            {tag.uses > 0 && (
+              <span className="font-mono text-[10.5px] tabular-nums text-[#94A3B8]">
+                {formatCompactNumber(tag.uses)}
+              </span>
+            )}
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+interface MastodonPostsSectionProps {
+  posts: FeedItem[];
+  nowMs: number;
+}
+
+export function MastodonPostsSection({ posts, nowMs }: MastodonPostsSectionProps) {
+  if (posts.length === 0) return null;
+
+  return (
+    <section aria-label="Trending Mastodon posts" className="mt-8">
+      <div className="mb-3 flex items-center justify-between gap-2 border-t border-[#1E2836] pt-6">
+        <h2 className="text-sm font-semibold text-[#EDF2F7]">
+          Trending Posts on Mastodon
+        </h2>
+        <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
+          {posts.length} posts
+        </span>
+      </div>
+      <div
+        data-testid="mastodon-grid"
+        className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+      >
+        {posts.map((post, idx) => (
+          <FeedCard key={post.id} item={post} index={idx} nowMs={nowMs} />
+        ))}
+      </div>
+    </section>
+  );
+}

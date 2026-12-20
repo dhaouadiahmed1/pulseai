@@ -1,0 +1,6 @@
+{
+  "name": "PulseAI",
+  "description": "A fast, dark, mobile-first personal dashboard tracking the latest AI news, social media trends, and top GitHub projects for Android and coding tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

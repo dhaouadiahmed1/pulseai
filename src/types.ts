@@ -1,0 +1,63 @@
+export type TabId = 'ai' | 'social' | 'github';
+
+export type SourceId =
+  | 'techcrunch'
+  | 'verge'
+  | 'venturebeat'
+  | 'hackernews'
+  | 'devto'
+  | 'mastodon'
+  | 'github';
+
+export type GitHubCategory = 'android' | 'coding';
+
+export type GitHubMode = 'new' | 'active';
+
+export type GitHubTimeRange = 'day' | 'week' | 'month';
+
+export interface FeedItem {
+  id: string;
+  title: string;
+  url: string;
+  source: SourceId;
+  sourceLabel: string;
+  subLabel?: string; // e.g., author name
+  description: string;
+  publishedAt: number; // Unix timestamp in ms
+  points?: number;
+  comments?: number;
+  reblogs?: number;
+  stars?: number;
+  forks?: number;
+  language?: string;
+  ownerAvatar?: string;
+  ownerLogin?: string;
+  coverImage?: string;
+  topics?: string[];
+  domain?: string;
+}
+
+export interface MastodonTag {
+  name: string;
+  url: string;
+  uses: number;
+}
+
+export interface SourceError {
+  source: string;
+  message: string;
+  isRateLimit?: boolean;
+}
+
+export interface FeedResult {
+  items: FeedItem[];
+  errors: SourceError[];
+  fetchedAt: number;
+  mastodonTags?: MastodonTag[];
+  mastodonPosts?: FeedItem[];
+}
+
+export interface CacheEntry {
+  result: FeedResult;
+  expiresAt: number;
+}
