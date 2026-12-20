@@ -37,7 +37,9 @@ jobs:
         run: npx cap sync android
 
       - name: Decode signing keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/pulseai-release.keystore
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -base64 -in signing/pulseai-release.keystore.enc -out android/pulseai-release.keystore -pass pass:"$KEYSTORE_PASSWORD"
 
       - name: Patch release signing and version
         env:
