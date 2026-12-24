@@ -1,5 +1,7 @@
 import {
   ArrowUp,
+  ChevronDown,
+  Download,
   ExternalLink,
   GitFork,
   Heart,
@@ -11,11 +13,13 @@ import { useState } from 'react';
 import type { FeedItem } from '../types';
 import { getLanguageColor, SOURCE_STYLES } from '../utils/colors';
 import { formatCompactNumber, formatRelativeTime } from '../utils/format';
+import { fetchInstallGuide, type InstallGuide } from '../services/installGuide';
 
 interface FeedCardProps {
   item: FeedItem;
   index: number;
   nowMs: number;
+  showInstallGuide?: boolean;
 }
 
 function AvatarThumb({ src, label }: { src?: string; label?: string }) {
@@ -65,7 +69,22 @@ function CoverImage({ src, alt }: { src?: string; alt: string }) {
   );
 }
 
-export function FeedCard({ item, index, nowMs }: FeedCardProps) {
+export function FeedCard({ item, index, nowMs, showInstallGuide = false }: FeedCardProps) {
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guide, setGuide] = useState<InstallGuide | null>(null);
+  const [guideLoading, setGuideLoading] = useState(false);
+  const toggleGuide = (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const next = !guideOpen;
+    setGuideOpen(next);
+    if (next && !guide && !guideLoading) {
+      setGuideLoading(true);
+      void fetchInstallGuide(item.title, item.topics ?? [])
+        .then(setGuide)
+        .finally(() => setGuideLoading(false));
+    }
+  };
   const sourceStyle = SOURCE_STYLES[item.source];
   const relativeTime = formatRelativeTime(item.publishedAt, nowMs);
   const isGitHub = item.source === 'github';
@@ -174,6 +193,72 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
           </div>
         )}
       </div>
+
+      {showInstallGuide && isGitHub && (
+        <div className="mt-3">
+          <span
+            role="button"
+            tabIndex={0}
+            aria-expanded={guideOpen}
+            onClick={toggleGuide}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') toggleGuide(e as unknown as React.MouseEvent);
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--accent)]"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            How to install
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${guideOpen ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </span>
+          {guideOpen && (
+            <div
+              className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[12.5px] leading-[1.55] text-[var(--text-2)]"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+            >
+              {guideLoading && <p>Loading install guide…</p>}
+              {guide && (
+                <>
+                  {guide.excerpt ? (
+                    <p className="whitespace-pre-wrap break-words">{guide.excerpt}</p>
+                  ) : (
+                    <ol className="list-decimal space-y-1 pl-4">
+                      {guide.fallbackSteps.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ol>
+                  )}
+                  <p className="mt-2 flex flex-wrap gap-x-3">
+                    <a
+                      href={guide.releasesUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[var(--accent)] underline"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Downloads (Releases)
+                    </a>
+                    <a
+                      href={guide.readmeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[var(--accent)] underline"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Full guide on GitHub
+                    </a>
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Stats Footer */}
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-[var(--border)]/80 pt-3">

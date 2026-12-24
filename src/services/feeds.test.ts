@@ -256,3 +256,15 @@ test('filterFeedItems matches across title, description, source, language, and t
   assert.equal(filterFeedItems(sample, 'nonexistent').length, 0);
   assert.equal(filterFeedItems(sample, '   ').length, 2);
 });
+
+import { extractInstallSection, genericInstallSteps } from './installGuide';
+
+test('extractInstallSection finds install section and stops at next heading', () => {
+  const md = '# MyOS\n\nIntro.\n\n## Installation\n\nDownload the ISO from [Releases](https://example.com) and flash it to USB.\nThen boot and follow the installer steps carefully.\n\n## License\n\nMIT';
+  const section = extractInstallSection(md);
+  assert.ok(section?.includes('Download the ISO from Releases'));
+  assert.ok(!section?.includes('MIT'));
+  assert.equal(extractInstallSection('# X\n\nNo guide here.'), null);
+  assert.ok(genericInstallSteps(['custom-rom'])[0].includes('supported devices'));
+  assert.ok(genericInstallSteps(['operating-system'])[0].includes('Releases'));
+});

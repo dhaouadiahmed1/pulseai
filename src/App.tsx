@@ -313,7 +313,13 @@ export default function App() {
               className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
             >
               {filteredItems.map((item, idx) => (
-                <FeedCard key={item.id} item={item} index={idx} nowMs={nowMs} />
+                <FeedCard
+                  key={item.id}
+                  item={item}
+                  index={idx}
+                  nowMs={nowMs}
+                  showInstallGuide={activeTab === 'github' && githubCategory === 'os'}
+                />
               ))}
             </div>
           )}
