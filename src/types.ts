@@ -9,7 +9,7 @@ export type SourceId =
   | 'mastodon'
   | 'github';
 
-export type GitHubCategory = 'android' | 'windows' | 'coding';
+export type GitHubCategory = 'android' | 'windows' | 'os' | 'coding';
 
 export type GitHubMode = 'new' | 'active';
 

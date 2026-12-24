@@ -522,13 +522,28 @@ export async function fetchSocialTrends(): Promise<FeedResult> {
   };
 }
 
-export function buildGitHubSearchUrl(
+export function buildGitHubSearchUrls(
   category: GitHubCategory,
   range: GitHubTimeRange,
   mode: GitHubMode = 'new',
   nowMs?: number
-): string {
+): string[] {
   const dateStr = computeGitHubDate(range, nowMs);
+  const url = (query: string) =>
+    `https://api.github.com/search/repositories?q=${query}&sort=stars&order=desc&per_page=30`;
+  if (category === 'os') {
+    // Custom operating systems for PC and phone: PC/mobile OS projects plus
+    // phone custom ROMs (smaller community, lower star threshold).
+    return mode === 'active'
+      ? [
+          url(`topic:operating-system+pushed:>${dateStr}+stars:>100+forks:>5+archived:false`),
+          url(`topic:custom-rom+pushed:>${dateStr}+stars:>50+forks:>2+archived:false`),
+        ]
+      : [
+          url(`topic:operating-system+created:>${dateStr}+stars:>20+forks:>2`),
+          url(`topic:custom-rom+created:>${dateStr}+stars:>5+forks:>0`),
+        ];
+  }
   let query: string;
   if (mode === 'active') {
     query =
@@ -541,7 +556,16 @@ export function buildGitHubSearchUrl(
         ? `topic:${category}+created:>${dateStr}+stars:>20+forks:>2`
         : `created:>${dateStr}+stars:>50+forks:>2`;
   }
-  return `https://api.github.com/search/repositories?q=${query}&sort=stars&order=desc&per_page=30`;
+  return [url(query)];
+}
+
+export function buildGitHubSearchUrl(
+  category: GitHubCategory,
+  range: GitHubTimeRange,
+  mode: GitHubMode = 'new',
+  nowMs?: number
+): string {
+  return buildGitHubSearchUrls(category, range, mode, nowMs)[0];
 }
 
 export async function fetchGitHubRepos(
@@ -549,12 +573,15 @@ export async function fetchGitHubRepos(
   range: GitHubTimeRange,
   mode: GitHubMode = 'new'
 ): Promise<FeedResult> {
-  const url = buildGitHubSearchUrl(category, range, mode);
+  const urls = buildGitHubSearchUrls(category, range, mode);
   const fetchedAt = Date.now();
   try {
-    const response = await fetchJsonWithTimeout(url, {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
+    const responses = await Promise.all(
+      urls.map((u) =>
+        fetchJsonWithTimeout(u, { headers: { Accept: 'application/vnd.github+json' } })
+      )
+    );
+    const response = responses.find((r) => r.ok) ?? responses[0];
 
     if (response.status === 403) {
       const resetHeader = response.headers.get('x-ratelimit-reset');
@@ -591,9 +618,14 @@ export async function fetchGitHubRepos(
       };
     }
 
-    const data = (await response.json()) as GitHubSearchResponse;
+    const payloads = (await Promise.all(
+      responses.filter((r) => r.ok).map((r) => r.json())
+    )) as GitHubSearchResponse[];
+    const merged = deduplicateByUrl(
+      payloads.flatMap((data) => parseGitHubRepos(data, mode))
+    ).sort((a, b) => (b.stars ?? 0) - (a.stars ?? 0));
     return {
-      items: parseGitHubRepos(data, mode),
+      items: merged,
       errors: [],
       fetchedAt,
     };

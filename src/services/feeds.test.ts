@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildGitHubSearchUrl,
+  buildGitHubSearchUrls,
   combineAiNews,
   combineSocialTrends,
   filterFeedItems,
@@ -187,6 +188,14 @@ test('buildGitHubSearchUrl supports New and Active modes for Android, Windows an
     buildGitHubSearchUrl('android', 'week', 'active', now),
     'https://api.github.com/search/repositories?q=topic:android+pushed:>2026-12-13+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30'
   );
+  assert.deepEqual(buildGitHubSearchUrls('os', 'week', 'new', now), [
+    'https://api.github.com/search/repositories?q=topic:operating-system+created:>2026-12-13+stars:>20+forks:>2&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:custom-rom+created:>2026-12-13+stars:>5+forks:>0&sort=stars&order=desc&per_page=30',
+  ]);
+  assert.deepEqual(buildGitHubSearchUrls('os', 'week', 'active', now), [
+    'https://api.github.com/search/repositories?q=topic:operating-system+pushed:>2026-12-13+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:custom-rom+pushed:>2026-12-13+stars:>50+forks:>2+archived:false&sort=stars&order=desc&per_page=30',
+  ]);
   assert.equal(
     buildGitHubSearchUrl('coding', 'day', 'active', now),
     'https://api.github.com/search/repositories?q=pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30'

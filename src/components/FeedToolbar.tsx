@@ -19,6 +19,7 @@ interface FeedToolbarProps {
 const GITHUB_CATEGORIES: ReadonlyArray<{ id: GitHubCategory; label: string }> = [
   { id: 'android', label: 'Android' },
   { id: 'windows', label: 'Windows' },
+  { id: 'os', label: 'Custom OS' },
   { id: 'coding', label: 'Coding Tools' },
 ];
 
