@@ -165,11 +165,19 @@ test('combineSocialTrends merges HN + DEV.to and sorts by popularity', () => {
   );
 });
 
-test('buildGitHubSearchUrl supports New and Active modes for Android and Coding Tools', () => {
+test('buildGitHubSearchUrl supports New and Active modes for Android, Windows and Coding Tools', () => {
   const now = Date.UTC(2026, 11, 20, 12, 0, 0);
   assert.equal(
     buildGitHubSearchUrl('android', 'week', 'new', now),
     'https://api.github.com/search/repositories?q=topic:android+created:>2026-12-13+stars:>20+forks:>2&sort=stars&order=desc&per_page=30'
+  );
+  assert.equal(
+    buildGitHubSearchUrl('windows', 'week', 'new', now),
+    'https://api.github.com/search/repositories?q=topic:windows+created:>2026-12-13+stars:>20+forks:>2&sort=stars&order=desc&per_page=30'
+  );
+  assert.equal(
+    buildGitHubSearchUrl('windows', 'week', 'active', now),
+    'https://api.github.com/search/repositories?q=topic:windows+pushed:>2026-12-13+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30'
   );
   assert.equal(
     buildGitHubSearchUrl('coding', 'month', 'new', now),

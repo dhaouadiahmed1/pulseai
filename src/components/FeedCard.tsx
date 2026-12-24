@@ -25,7 +25,7 @@ function AvatarThumb({ src, label }: { src?: string; label?: string }) {
   if (!src || failed) {
     return (
       <span
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#1E2836] bg-[#1A222E] text-xs font-semibold text-[#94A3B8]"
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-2)] text-xs font-semibold text-[var(--text-2)]"
         aria-hidden="true"
       >
         {initial}
@@ -42,7 +42,7 @@ function AvatarThumb({ src, label }: { src?: string; label?: string }) {
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className="h-7 w-7 shrink-0 rounded-lg border border-[#1E2836] bg-[#1A222E] object-cover"
+      className="h-7 w-7 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] object-cover"
     />
   );
 }
@@ -52,7 +52,7 @@ function CoverImage({ src, alt }: { src?: string; alt: string }) {
   if (!src || failed) return null;
 
   return (
-    <div className="mb-3 overflow-hidden rounded-xl border border-[#1E2836] bg-[#0E141C]">
+    <div className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-2)]">
       <img
         src={src}
         alt={alt}
@@ -80,7 +80,7 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
       target="_blank"
       rel="noopener noreferrer"
       style={{ animationDelay: `${delayMs}ms` }}
-      className="animate-card-in group flex h-full flex-col justify-between rounded-2xl border border-[#1E2836] bg-[#121821] p-4 sm:p-5 transition-colors duration-150 hover:border-[#2DD4BF]/45 hover:bg-[#161E29] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+      className="animate-card-in group flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 transition-colors duration-150 hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
     >
       <div>
         {/* Optional DEV.to cover image */}
@@ -102,13 +102,13 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
               {item.sourceLabel}
             </span>
             {item.subLabel && (
-              <span className="truncate text-[11px] text-[#94A3B8]">
+              <span className="truncate text-[11px] text-[var(--text-2)]">
                 {item.subLabel}
               </span>
             )}
           </div>
           {relativeTime && (
-            <span className="font-mono text-[11px] tabular-nums text-[#94A3B8] whitespace-nowrap shrink-0">
+            <span className="font-mono text-[11px] tabular-nums text-[var(--text-2)] whitespace-nowrap shrink-0">
               {relativeTime}
             </span>
           )}
@@ -120,11 +120,11 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
             <AvatarThumb src={item.ownerAvatar} label={item.ownerLogin} />
             <h3
               title={item.title}
-              className="min-w-0 line-clamp-2 break-words text-[15px] leading-[1.35] tracking-tight text-[#EDF2F7] transition-colors group-hover:text-[#2DD4BF]"
+              className="min-w-0 line-clamp-2 break-words text-[15px] leading-[1.35] tracking-tight text-[var(--text)] transition-colors group-hover:text-[var(--accent)]"
             >
               {item.title.includes('/') ? (
                 <>
-                  <span className="font-normal text-[#94A3B8]">
+                  <span className="font-normal text-[var(--text-2)]">
                     {item.title.split('/')[0]}/
                   </span>
                   <span className="font-semibold">
@@ -139,12 +139,12 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
         ) : isMastodon ? (
           <div className="mt-3 flex items-center gap-2.5">
             <AvatarThumb src={item.ownerAvatar} label={item.ownerLogin || item.title} />
-            <h3 className="min-w-0 truncate text-[15px] font-semibold leading-snug text-[#EDF2F7] transition-colors group-hover:text-[#2DD4BF]">
+            <h3 className="min-w-0 truncate text-[15px] font-semibold leading-snug text-[var(--text)] transition-colors group-hover:text-[var(--accent)]">
               {item.title}
             </h3>
           </div>
         ) : (
-          <h3 className="mt-3 text-[16px] font-semibold leading-[1.38] tracking-[0.005em] text-[#EDF2F7] [text-wrap:balance] transition-colors group-hover:text-[#2DD4BF]">
+          <h3 className="mt-3 text-[16px] font-semibold leading-[1.38] tracking-[0.005em] text-[var(--text)] [text-wrap:balance] transition-colors group-hover:text-[var(--accent)]">
             {item.title}
           </h3>
         )}
@@ -152,7 +152,7 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
         {/* Description / Post Content */}
         {item.description && (
           <p
-            className={`mt-2 break-words text-[13.5px] leading-[1.55] text-[#94A3B8] ${
+            className={`mt-2 break-words text-[13.5px] leading-[1.55] text-[var(--text-2)] ${
               isMastodon ? 'line-clamp-4' : 'line-clamp-3'
             }`}
           >
@@ -166,7 +166,7 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
             {item.topics.map((topic) => (
               <span
                 key={topic}
-                className="rounded-md bg-[#1A2330] px-2 py-0.5 font-mono text-[11px] text-[#CBD5E1]"
+                className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-soft)]"
               >
                 {isDevTo ? `#${topic}` : topic}
               </span>
@@ -176,12 +176,12 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
       </div>
 
       {/* Stats Footer */}
-      <div className="mt-4 flex items-center justify-between gap-3 border-t border-[#1E2836]/80 pt-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 font-mono text-[12px] tabular-nums text-[#94A3B8]">
+      <div className="mt-4 flex items-center justify-between gap-3 border-t border-[var(--border)]/80 pt-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 font-mono text-[12px] tabular-nums text-[var(--text-2)]">
           {isGitHub ? (
             <>
-              <span className="inline-flex items-center gap-1 text-[#EDF2F7]">
-                <Star className="h-3.5 w-3.5 text-[#2DD4BF]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-[var(--text)]">
+                <Star className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                 {formatCompactNumber(item.stars ?? 0)}
               </span>
               <span className="inline-flex items-center gap-1">
@@ -201,8 +201,8 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
             </>
           ) : isMastodon ? (
             <>
-              <span className="inline-flex items-center gap-1 text-[#EDF2F7]">
-                <Heart className="h-3.5 w-3.5 text-[#A5B4FC]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-[var(--text)]">
+                <Heart className="h-3.5 w-3.5 text-[var(--indigo)]" aria-hidden="true" />
                 {formatCompactNumber(item.points ?? 0)}
               </span>
               <span className="inline-flex items-center gap-1">
@@ -210,7 +210,7 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
                 {formatCompactNumber(item.reblogs ?? 0)}
               </span>
               {item.domain && (
-                <span className="truncate font-sans text-[12px] text-[#64748B]">
+                <span className="truncate font-sans text-[12px] text-[var(--muted)]">
                   {item.domain}
                 </span>
               )}
@@ -218,11 +218,11 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
           ) : (
             <>
               {typeof item.points === 'number' && (
-                <span className="inline-flex items-center gap-1 text-[#EDF2F7]">
+                <span className="inline-flex items-center gap-1 text-[var(--text)]">
                   {isDevTo ? (
-                    <Heart className="h-3.5 w-3.5 text-[#2DD4BF]" aria-hidden="true" />
+                    <Heart className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                   ) : (
-                    <ArrowUp className="h-3.5 w-3.5 text-[#2DD4BF]" aria-hidden="true" />
+                    <ArrowUp className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                   )}
                   {formatCompactNumber(item.points)}
                 </span>
@@ -234,7 +234,7 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
                 </span>
               )}
               {item.domain && (
-                <span className="truncate font-sans text-[12px] text-[#64748B]">
+                <span className="truncate font-sans text-[12px] text-[var(--muted)]">
                   {item.domain}
                 </span>
               )}
@@ -242,7 +242,7 @@ export function FeedCard({ item, index, nowMs }: FeedCardProps) {
           )}
         </div>
         <ExternalLink
-          className="h-3.5 w-3.5 shrink-0 text-[#64748B] transition-colors group-hover:text-[#2DD4BF]"
+          className="h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-colors group-hover:text-[var(--accent)]"
           aria-hidden="true"
         />
       </div>

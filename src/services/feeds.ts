@@ -532,13 +532,13 @@ export function buildGitHubSearchUrl(
   let query: string;
   if (mode === 'active') {
     query =
-      category === 'android'
-        ? `topic:android+pushed:>${dateStr}+stars:>100+forks:>5+archived:false`
+      category === 'android' || category === 'windows'
+        ? `topic:${category}+pushed:>${dateStr}+stars:>100+forks:>5+archived:false`
         : `pushed:>${dateStr}+stars:>100+forks:>5+archived:false`;
   } else {
     query =
-      category === 'android'
-        ? `topic:android+created:>${dateStr}+stars:>20+forks:>2`
+      category === 'android' || category === 'windows'
+        ? `topic:${category}+created:>${dateStr}+stars:>20+forks:>2`
         : `created:>${dateStr}+stars:>50+forks:>2`;
   }
   return `https://api.github.com/search/repositories?q=${query}&sort=stars&order=desc&per_page=30`;

@@ -1,4 +1,4 @@
-import { Bot, Flame, RefreshCw, Star } from 'lucide-react';
+import { Bot, Flame, Moon, RefreshCw, Star, Sun } from 'lucide-react';
 import type { TabId } from '../types';
 import { formatClockTime } from '../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -9,6 +9,8 @@ interface HeaderProps {
   lastUpdated: number | null;
   isRefreshing: boolean;
   onRefresh: () => void;
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
 }
 
 const TABS: ReadonlyArray<{ id: TabId; label: string; shortLabel: string; Icon: typeof Bot }> = [
@@ -23,54 +25,64 @@ export function Header({
   lastUpdated,
   isRefreshing,
   onRefresh,
+  theme,
+  onToggleTheme,
 }: HeaderProps) {
   const updatedText = lastUpdated ? formatClockTime(lastUpdated) : '';
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#1E2836] bg-[#0B0F14]/92 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--canvas)]/92 pt-[env(safe-area-inset-top)] backdrop-blur-md">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Top Row: Brand, Last Updated, Install, Refresh */}
         <div className="flex h-[52px] items-center justify-between gap-3 sm:h-14">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#2DD4BF]/25 bg-[#121821]"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--accent)]/25 bg-[var(--surface)]"
               aria-hidden="true"
             >
               <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
                 <path
                   d="M2.5 12.5H6.5L8.9 7.2L12.1 17.5L15 9.4L16.9 12.5H21.5"
-                  stroke="#2DD4BF"
+                  stroke="var(--accent)"
                   strokeWidth="2.1"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
               </svg>
             </span>
-            <h1 className="text-lg font-bold tracking-tight text-[#EDF2F7] whitespace-nowrap shrink-0">
-              Pulse<span className="text-[#2DD4BF]">AI</span>
+            <h1 className="text-lg font-bold tracking-tight text-[var(--text)] whitespace-nowrap shrink-0">
+              Pulse<span className="text-[var(--accent)]">AI</span>
             </h1>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {updatedText && (
               <span
-                className="font-mono text-[11px] tabular-nums text-[#94A3B8] whitespace-nowrap shrink-0 sm:text-xs"
+                className="font-mono text-[11px] tabular-nums text-[var(--text-2)] whitespace-nowrap shrink-0 sm:text-xs"
                 aria-label={`Last updated at ${updatedText}`}
               >
                 <span className="hidden sm:inline">Updated </span>
                 {updatedText}
               </span>
             )}
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--accent)] shrink-0 transition-colors hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
+            </button>
             <PWAInstallButton />
             <button
               type="button"
               onClick={onRefresh}
               disabled={isRefreshing}
               aria-label={isRefreshing ? 'Refreshing feed' : 'Refresh feed'}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#1E2836] bg-[#121821] px-3 text-xs font-semibold text-[#EDF2F7] whitespace-nowrap shrink-0 transition-colors hover:border-[#2DD4BF]/45 hover:bg-[#171F2B] disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] whitespace-nowrap shrink-0 transition-colors hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 shrink-0 text-[#2DD4BF] ${isRefreshing ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 shrink-0 text-[var(--accent)] ${isRefreshing ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
               <span>Refresh</span>
@@ -95,10 +107,10 @@ export function Header({
                 aria-selected={isActive}
                 aria-controls={`panel-${id}`}
                 onClick={() => onSelectTab(id)}
-                className={`relative flex h-full items-center justify-center gap-1.5 px-2 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors sm:justify-start sm:px-1 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2DD4BF] ${
+                className={`relative flex h-full items-center justify-center gap-1.5 px-2 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors sm:justify-start sm:px-1 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
                   isActive
-                    ? 'text-[#2DD4BF]'
-                    : 'text-[#94A3B8] hover:text-[#EDF2F7]'
+                    ? 'text-[var(--accent)]'
+                    : 'text-[var(--text-2)] hover:text-[var(--text)]'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -106,7 +118,7 @@ export function Header({
                 <span className="hidden sm:inline">{label}</span>
                 {isActive && (
                   <span
-                    className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full bg-[#2DD4BF] sm:left-0 sm:right-0"
+                    className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full bg-[var(--accent)] sm:left-0 sm:right-0"
                     aria-hidden="true"
                   />
                 )}

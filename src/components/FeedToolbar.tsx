@@ -18,6 +18,7 @@ interface FeedToolbarProps {
 
 const GITHUB_CATEGORIES: ReadonlyArray<{ id: GitHubCategory; label: string }> = [
   { id: 'android', label: 'Android' },
+  { id: 'windows', label: 'Windows' },
   { id: 'coding', label: 'Coding Tools' },
 ];
 
@@ -59,7 +60,7 @@ export function FeedToolbar({
       <div className="flex items-center justify-between gap-3">
         <div className="relative min-w-0 flex-1 sm:max-w-lg">
           <Search
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
             aria-hidden="true"
           />
           <input
@@ -68,14 +69,14 @@ export function FeedToolbar({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={PLACEHOLDERS[activeTab]}
             aria-label={PLACEHOLDERS[activeTab]}
-            className="h-11 w-full rounded-2xl border border-[#1E2836] bg-[#121821] pl-10 pr-10 text-sm text-[#EDF2F7] placeholder:text-[#64748B] transition-colors focus:border-[#2DD4BF] focus:outline-none focus:ring-2 focus:ring-[#2DD4BF]/25 [&::-webkit-search-cancel-button]:hidden"
+            className="h-11 w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] pl-10 pr-10 text-sm text-[var(--text)] placeholder:text-[var(--muted)] transition-colors focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25 [&::-webkit-search-cancel-button]:hidden"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Clear search"
-              className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#1E2836] hover:text-[#EDF2F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+              className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--text-2)] transition-colors hover:bg-[var(--border)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -83,7 +84,7 @@ export function FeedToolbar({
         </div>
 
         {showCount && (
-          <p className="font-mono text-[11px] sm:text-xs tabular-nums text-[#94A3B8] whitespace-nowrap shrink-0">
+          <p className="font-mono text-[11px] sm:text-xs tabular-nums text-[var(--text-2)] whitespace-nowrap shrink-0">
             {searchQuery.trim()
               ? `${visibleCount}/${totalCount}`
               : `${totalCount} items`}
@@ -105,10 +106,10 @@ export function FeedToolbar({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => onGitHubCategoryChange(id)}
-                      className={`min-h-[40px] rounded-xl border px-4 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] ${
+                      className={`min-h-[40px] rounded-xl border px-4 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         selected
-                          ? 'border-[#2DD4BF]/60 bg-[#2DD4BF]/14 text-[#2DD4BF]'
-                          : 'border-[#1E2836] bg-[#121821] text-[#94A3B8] hover:border-[#2C3A4E] hover:text-[#EDF2F7]'
+                          ? 'border-[var(--accent)]/60 bg-[var(--accent)]/14 text-[var(--accent)]'
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] hover:border-[var(--border-hover)] hover:text-[var(--text)]'
                       }`}
                     >
                       {label}
@@ -119,7 +120,7 @@ export function FeedToolbar({
 
               {/* New / Active Toggle */}
               <div
-                className="inline-flex items-center gap-1 rounded-xl border border-[#1E2836] bg-[#121821] p-1"
+                className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
                 role="group"
                 aria-label="Repository activity mode"
               >
@@ -131,10 +132,10 @@ export function FeedToolbar({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => onGitHubModeChange(id)}
-                      className={`min-h-[32px] rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] ${
+                      className={`min-h-[32px] rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         selected
-                          ? 'bg-[#1D2735] text-[#2DD4BF]'
-                          : 'text-[#94A3B8] hover:text-[#EDF2F7]'
+                          ? 'bg-[var(--surface-2)] text-[var(--accent)]'
+                          : 'text-[var(--text-2)] hover:text-[var(--text)]'
                       }`}
                     >
                       {label}
@@ -146,7 +147,7 @@ export function FeedToolbar({
 
             {/* Time Range Selector */}
             <div
-              className="grid grid-cols-3 gap-1 rounded-xl border border-[#1E2836] bg-[#121821] p-1 sm:inline-flex sm:w-auto"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 sm:inline-flex sm:w-auto"
               role="group"
               aria-label="Time range"
             >
@@ -158,10 +159,10 @@ export function FeedToolbar({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => onGitHubRangeChange(id)}
-                    className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] ${
+                    className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                       selected
-                        ? 'bg-[#1D2735] text-[#EDF2F7]'
-                        : 'text-[#94A3B8] hover:text-[#EDF2F7]'
+                        ? 'bg-[var(--surface-2)] text-[var(--text)]'
+                        : 'text-[var(--text-2)] hover:text-[var(--text)]'
                     }`}
                   >
                     {label}
@@ -171,7 +172,7 @@ export function FeedToolbar({
             </div>
           </div>
 
-          <p className="text-xs text-[#94A3B8]">
+          <p className="text-xs text-[var(--text-2)]">
             {githubMode === 'new'
               ? 'New projects created in the selected period — ranked by total stars in the period.'
               : 'Established projects (100+ stars, not archived) with recent pushes — ranked by total stars in the period.'}

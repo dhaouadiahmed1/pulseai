@@ -33,6 +33,17 @@ function getCacheKey(
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = window.localStorage.getItem('pulseai-theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch { /* storage unavailable */ }
+    return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { window.localStorage.setItem('pulseai-theme', theme); } catch { /* ignore */ }
+  }, [theme]);
   const [activeTab, setActiveTab] = useState<TabId>('ai');
   const [githubCategory, setGitHubCategory] = useState<GitHubCategory>('android');
   const [githubMode, setGitHubMode] = useState<GitHubMode>('new');
@@ -191,13 +202,15 @@ export default function App() {
     currentFeed.errors.length === 0;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B0F14] text-[#EDF2F7]">
+    <div className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--text)]">
       <Header
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         lastUpdated={currentFeed?.fetchedAt ?? null}
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8">
@@ -238,16 +251,16 @@ export default function App() {
           )}
 
           {showEmptySearch && (
-            <div className="mx-auto my-12 flex max-w-md flex-col items-center rounded-2xl border border-[#1E2836] bg-[#121821] px-6 py-8 text-center">
-              <SearchX className="h-8 w-8 text-[#64748B]" aria-hidden="true" />
-              <h2 className="mt-3 text-base font-semibold text-[#EDF2F7]">No matching items</h2>
-              <p className="mt-1.5 text-sm text-[#94A3B8]">
+            <div className="mx-auto my-12 flex max-w-md flex-col items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center">
+              <SearchX className="h-8 w-8 text-[var(--muted)]" aria-hidden="true" />
+              <h2 className="mt-3 text-base font-semibold text-[var(--text)]">No matching items</h2>
+              <p className="mt-1.5 text-sm text-[var(--text-2)]">
                 No results match &ldquo;{searchQuery.trim()}&rdquo; in this feed.
               </p>
               <button
                 type="button"
                 onClick={() => handleSearchChange('')}
-                className="mt-4 min-h-[40px] rounded-xl border border-[#1E2836] bg-[#171F2B] px-4 text-xs font-semibold text-[#2DD4BF] transition-colors hover:border-[#2DD4BF]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+                className="mt-4 min-h-[40px] rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] px-4 text-xs font-semibold text-[var(--accent)] transition-colors hover:border-[var(--accent)]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Clear search
               </button>
@@ -255,16 +268,16 @@ export default function App() {
           )}
 
           {showEmptyFeed && (
-            <div className="mx-auto my-12 flex max-w-md flex-col items-center rounded-2xl border border-[#1E2836] bg-[#121821] px-6 py-8 text-center">
-              <h2 className="text-base font-semibold text-[#EDF2F7]">Nothing found for this range</h2>
-              <p className="mt-1.5 text-sm text-[#94A3B8]">
+            <div className="mx-auto my-12 flex max-w-md flex-col items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center">
+              <h2 className="text-base font-semibold text-[var(--text)]">Nothing found for this range</h2>
+              <p className="mt-1.5 text-sm text-[var(--text-2)]">
                 Try expanding the time range or refreshing to check again.
               </p>
               {activeTab === 'github' && githubRange !== 'month' ? (
                 <button
                   type="button"
                   onClick={() => setGitHubRange(githubRange === 'day' ? 'week' : 'month')}
-                  className="mt-4 min-h-[40px] rounded-xl bg-[#2DD4BF] px-4 text-xs font-semibold text-[#0B0F14] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+                  className="mt-4 min-h-[40px] rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--on-accent)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
                   {githubRange === 'day' ? 'Try This Week' : 'Try This Month'}
                 </button>
@@ -272,7 +285,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleRefresh}
-                  className="mt-4 min-h-[40px] rounded-xl border border-[#1E2836] bg-[#171F2B] px-4 text-xs font-semibold text-[#2DD4BF] transition-colors hover:border-[#2DD4BF]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+                  className="mt-4 min-h-[40px] rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] px-4 text-xs font-semibold text-[var(--accent)] transition-colors hover:border-[var(--accent)]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
                   Refresh
                 </button>
@@ -297,12 +310,12 @@ export default function App() {
         </section>
       </main>
 
-      <footer className="mt-auto border-t border-[#1E2836]/80 bg-[#0B0F14] pb-[env(safe-area-inset-bottom)]">
+      <footer className="mt-auto border-t border-[var(--border)]/80 bg-[var(--canvas)] pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-center sm:flex-row sm:px-6 sm:text-left lg:px-8">
-          <p className="text-xs text-[#94A3B8]">
+          <p className="text-xs text-[var(--text-2)]">
             Data: Hacker News, DEV.to, Mastodon, GitHub, TechCrunch, The Verge, VentureBeat
           </p>
-          <p className="font-mono text-[11px] text-[#64748B]">PulseAI</p>
+          <p className="font-mono text-[11px] text-[var(--muted)]">PulseAI</p>
         </div>
       </footer>
 

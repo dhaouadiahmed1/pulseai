@@ -12,9 +12,9 @@ export function PartialErrorBanner({ errors, onRetry }: PartialErrorBannerProps)
   return (
     <div
       role="status"
-      className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-[#1E2836] bg-[#121821] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+      className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
     >
-      <div className="flex items-start gap-2.5 text-xs leading-relaxed text-[#CBD5E1]">
+      <div className="flex items-start gap-2.5 text-xs leading-relaxed text-[var(--text-soft)]">
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
         <div className="space-y-0.5">
           {errors.map((err) => (
@@ -25,7 +25,7 @@ export function PartialErrorBanner({ errors, onRetry }: PartialErrorBannerProps)
       <button
         type="button"
         onClick={onRetry}
-        className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 self-start rounded-xl border border-[#1E2836] bg-[#171F2B] px-3 text-xs font-semibold text-[#2DD4BF] transition-colors hover:border-[#2DD4BF]/45 sm:self-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+        className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 self-start rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] px-3 text-xs font-semibold text-[var(--accent)] transition-colors hover:border-[var(--accent)]/45 sm:self-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
         Retry
@@ -48,21 +48,21 @@ export function FullErrorState({ errors, onRetry }: FullErrorStateProps) {
   return (
     <div
       role="alert"
-      className="mx-auto my-8 flex max-w-md flex-col items-center rounded-2xl border border-[#1E2836] bg-[#121821] px-6 py-8 text-center"
+      className="mx-auto my-8 flex max-w-md flex-col items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center"
     >
-      <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1A2330] text-[#2DD4BF]">
+      <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-2)] text-[var(--accent)]">
         {isRateLimit ? (
           <Clock className="h-6 w-6" aria-hidden="true" />
         ) : (
           <AlertCircle className="h-6 w-6 text-amber-400" aria-hidden="true" />
         )}
       </span>
-      <h2 className="mt-4 text-base font-semibold text-[#EDF2F7]">{title}</h2>
-      <p className="mt-2 text-sm leading-relaxed text-[#94A3B8]">{primaryMessage}</p>
+      <h2 className="mt-4 text-base font-semibold text-[var(--text)]">{title}</h2>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--text-2)]">{primaryMessage}</p>
       <button
         type="button"
         onClick={onRetry}
-        className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#2DD4BF] px-5 text-sm font-semibold text-[#0B0F14] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121821]"
+        className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--on-accent)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface)]"
       >
         <RotateCw className="h-4 w-4" aria-hidden="true" />
         Retry

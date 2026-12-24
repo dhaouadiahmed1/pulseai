@@ -12,7 +12,7 @@ export function MastodonTagsRow({ tags }: MastodonTagsRowProps) {
 
   return (
     <section aria-label="Trending Mastodon hashtags" className="mb-5">
-      <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[#A5B4FC]">
+      <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--indigo)]">
         <Hash className="h-3.5 w-3.5" aria-hidden="true" />
         <span>Trending on Mastodon</span>
       </div>
@@ -23,11 +23,11 @@ export function MastodonTagsRow({ tags }: MastodonTagsRowProps) {
             href={tag.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[#6364FF]/28 bg-[#121821] px-3 text-xs font-medium text-[#EDF2F7] whitespace-nowrap transition-colors hover:border-[#818CF8]/60 hover:bg-[#171F2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[#6364FF]/28 bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] whitespace-nowrap transition-colors hover:border-[#818CF8]/60 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
-            <span className="text-[#A5B4FC]">#{tag.name}</span>
+            <span className="text-[var(--indigo)]">#{tag.name}</span>
             {tag.uses > 0 && (
-              <span className="font-mono text-[10.5px] tabular-nums text-[#94A3B8]">
+              <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-2)]">
                 {formatCompactNumber(tag.uses)}
               </span>
             )}
@@ -48,11 +48,11 @@ export function MastodonPostsSection({ posts, nowMs }: MastodonPostsSectionProps
 
   return (
     <section aria-label="Trending Mastodon posts" className="mt-8">
-      <div className="mb-3 flex items-center justify-between gap-2 border-t border-[#1E2836] pt-6">
-        <h2 className="text-sm font-semibold text-[#EDF2F7]">
+      <div className="mb-3 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-6">
+        <h2 className="text-sm font-semibold text-[var(--text)]">
           Trending Posts on Mastodon
         </h2>
-        <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
+        <span className="font-mono text-[11px] tabular-nums text-[var(--text-2)]">
           {posts.length} posts
         </span>
       </div>
