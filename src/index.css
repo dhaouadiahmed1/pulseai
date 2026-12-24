@@ -118,3 +118,75 @@
 ::-webkit-scrollbar-thumb:hover {
   background: var(--border-hover);
 }
+
+/* Animated startup splash (logo draw + name fade + diagonal wipe out) */
+.splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(120% 90% at 85% 0%, rgba(45, 212, 191, 0.28), transparent 55%),
+    linear-gradient(150deg, #0b3b4d 0%, #0a2e3f 45%, #071c29 100%);
+  color: #e6fff8;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  transition: clip-path 620ms cubic-bezier(0.7, 0, 0.2, 1);
+}
+:root[data-theme='light'] .splash-screen {
+  background:
+    radial-gradient(120% 90% at 85% 0%, rgba(11, 133, 119, 0.22), transparent 55%),
+    linear-gradient(150deg, #0e7c86 0%, #0b8577 50%, #075e54 100%);
+}
+.splash-screen.splash-leaving {
+  clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+  pointer-events: none;
+}
+.splash-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+.splash-logo {
+  width: 150px;
+  height: 75px;
+  color: #2dd4bf;
+  filter: drop-shadow(0 6px 22px rgba(45, 212, 191, 0.45));
+}
+.splash-pulse {
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+  animation: splashDraw 950ms cubic-bezier(0.6, 0, 0.3, 1) 120ms forwards;
+}
+@keyframes splashDraw {
+  to { stroke-dashoffset: 0; }
+}
+.splash-name {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  opacity: 0;
+  transform: translateY(10px);
+  animation: splashFadeUp 520ms ease-out 620ms forwards;
+}
+.splash-name span { color: #2dd4bf; }
+.splash-tagline {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(230, 255, 248, 0.72);
+  opacity: 0;
+  transform: translateY(8px);
+  animation: splashFadeUp 520ms ease-out 860ms forwards;
+}
+@keyframes splashFadeUp {
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-pulse, .splash-name, .splash-tagline { animation: none; opacity: 1; transform: none; stroke-dashoffset: 0; }
+  .splash-screen { transition: none; }
+}

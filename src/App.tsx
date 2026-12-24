@@ -4,6 +4,7 @@ import { FullErrorState, PartialErrorBanner } from './components/ErrorNotice';
 import { FeedCard } from './components/FeedCard';
 import { FeedToolbar } from './components/FeedToolbar';
 import { Header } from './components/Header';
+import { SplashScreen } from './components/SplashScreen';
 import { MastodonPostsSection, MastodonTagsRow } from './components/MastodonTrends';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SkeletonGrid } from './components/SkeletonGrid';
@@ -215,6 +216,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--text)]">
+      <SplashScreen />
       <Header
         activeTab={activeTab}
         onSelectTab={setActiveTab}
