@@ -1,4 +1,4 @@
-import { Bot, Flame, Moon, RefreshCw, Star, Sun } from 'lucide-react';
+import { Bot, Flame, MonitorSmartphone, Moon, RefreshCw, Star, Sun } from 'lucide-react';
 import type { TabId } from '../types';
 import { formatClockTime } from '../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -9,7 +9,7 @@ interface HeaderProps {
   lastUpdated: number | null;
   isRefreshing: boolean;
   onRefresh: () => void;
-  theme: 'dark' | 'light';
+  theme: 'system' | 'dark' | 'light';
   onToggleTheme: () => void;
 }
 
@@ -68,10 +68,25 @@ export function Header({
             <button
               type="button"
               onClick={onToggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              aria-label={
+                theme === 'system'
+                  ? 'Theme follows system. Tap for light theme'
+                  : theme === 'light'
+                    ? 'Light theme. Tap for dark theme'
+                    : 'Dark theme. Tap to follow system theme'
+              }
+              title={
+                theme === 'system' ? 'Theme: System' : theme === 'light' ? 'Theme: Light' : 'Theme: Dark'
+              }
               className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--accent)] shrink-0 transition-colors hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              {theme === 'dark' ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
+              {theme === 'system' ? (
+                <MonitorSmartphone className="h-4 w-4" aria-hidden="true" />
+              ) : theme === 'light' ? (
+                <Sun className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
             <PWAInstallButton />
             <button

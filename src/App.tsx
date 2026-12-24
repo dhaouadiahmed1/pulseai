@@ -33,17 +33,29 @@ function getCacheKey(
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+  const [themePreference, setThemePreference] = useState<'system' | 'dark' | 'light'>(() => {
     try {
       const saved = window.localStorage.getItem('pulseai-theme');
-      if (saved === 'dark' || saved === 'light') return saved;
+      if (saved === 'system' || saved === 'dark' || saved === 'light') return saved;
     } catch { /* storage unavailable */ }
-    return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return 'system';
   });
+  const [systemTheme, setSystemTheme] = useState<'dark' | 'light'>(() =>
+    window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+  );
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: light)');
+    if (!media) return;
+    const onChange = (event: MediaQueryListEvent) =>
+      setSystemTheme(event.matches ? 'light' : 'dark');
+    media.addEventListener?.('change', onChange);
+    return () => media.removeEventListener?.('change', onChange);
+  }, []);
+  const theme = themePreference === 'system' ? systemTheme : themePreference;
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try { window.localStorage.setItem('pulseai-theme', theme); } catch { /* ignore */ }
-  }, [theme]);
+    try { window.localStorage.setItem('pulseai-theme', themePreference); } catch { /* ignore */ }
+  }, [theme, themePreference]);
   const [activeTab, setActiveTab] = useState<TabId>('ai');
   const [githubCategory, setGitHubCategory] = useState<GitHubCategory>('android');
   const [githubMode, setGitHubMode] = useState<GitHubMode>('new');
@@ -209,8 +221,10 @@ export default function App() {
         lastUpdated={currentFeed?.fetchedAt ?? null}
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        theme={themePreference}
+        onToggleTheme={() =>
+          setThemePreference((t) => (t === 'system' ? 'light' : t === 'light' ? 'dark' : 'system'))
+        }
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8">
