@@ -98,7 +98,7 @@ export function FeedToolbar({
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               {/* Category Chips */}
-              <div className="flex items-center gap-2" role="group" aria-label="Repository category">
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Repository category">
                 {GITHUB_CATEGORIES.map(({ id, label }) => {
                   const selected = githubCategory === id;
                   return (
@@ -107,7 +107,7 @@ export function FeedToolbar({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => onGitHubCategoryChange(id)}
-                      className={`min-h-[40px] rounded-xl border px-4 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      className={`min-h-[40px] rounded-xl border px-3 sm:px-4 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         selected
                           ? 'border-[var(--accent)]/60 bg-[var(--accent)]/14 text-[var(--accent)]'
                           : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] hover:border-[var(--border-hover)] hover:text-[var(--text)]'

@@ -190,3 +190,10 @@
   .splash-pulse, .splash-name, .splash-tagline { animation: none; opacity: 1; transform: none; stroke-dashoffset: 0; }
   .splash-screen { transition: none; }
 }
+
+/* Never let the page pan sideways on phones */
+html, body, #root {
+  max-width: 100%;
+  overflow-x: clip;
+}
+body { overscroll-behavior-x: none; }
