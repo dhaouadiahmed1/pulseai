@@ -268,3 +268,21 @@ test('extractInstallSection finds install section and stops at next heading', ()
   assert.ok(genericInstallSteps(['custom-rom'])[0].includes('supported devices'));
   assert.ok(genericInstallSteps(['operating-system'])[0].includes('Releases'));
 });
+
+import { parseInvidiousItems, parsePipedItems } from './videos';
+
+test('video parsers map Piped and Invidious results to YouTube cards', () => {
+  const piped = parsePipedItems(
+    { items: [{ url: '/watch?v=abc123XYZ09', title: 'Skyphone demo', thumbnail: 't.jpg', uploaderName: 'Dev', views: 5000 }] },
+    'qybaihe/skyphone'
+  );
+  assert.equal(piped[0].url, 'https://www.youtube.com/watch?v=abc123XYZ09');
+  assert.equal(piped[0].points, 5000);
+  assert.equal(piped[0].subLabel, 'qybaihe/skyphone');
+  const inv = parseInvidiousItems(
+    [{ type: 'video', videoId: 'xyz987ABC12', title: 'Review', author: 'Chan', viewCount: 900 }],
+    'owner/repo'
+  );
+  assert.equal(inv[0].coverImage, 'https://i.ytimg.com/vi/xyz987ABC12/hqdefault.jpg');
+  assert.deepEqual(parsePipedItems({}, 'a/b'), []);
+});

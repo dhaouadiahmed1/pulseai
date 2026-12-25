@@ -51,6 +51,13 @@ export const SOURCE_STYLES: Record<SourceId, SourceStyle> = {
     badgeBorder: 'border-[#6364FF]/35',
     dotColor: '#818CF8',
   },
+  youtube: {
+    label: 'YouTube',
+    badgeBg: 'bg-[#FF0000]/15',
+    badgeText: 'text-[#F87171]',
+    badgeBorder: 'border-[#FF0000]/35',
+    dotColor: '#FF0000',
+  },
   github: {
     label: 'GitHub',
     badgeBg: 'bg-[#F0F6FC]/12',

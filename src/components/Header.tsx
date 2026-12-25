@@ -1,4 +1,4 @@
-import { Bot, Flame, MonitorSmartphone, Moon, RefreshCw, Star, Sun } from 'lucide-react';
+import { Bot, Clapperboard, Flame, MonitorSmartphone, Moon, RefreshCw, Star, Sun } from 'lucide-react';
 import type { TabId } from '../types';
 import { formatClockTime } from '../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -17,6 +17,7 @@ const TABS: ReadonlyArray<{ id: TabId; label: string; shortLabel: string; Icon: 
   { id: 'ai', label: 'AI News', shortLabel: 'AI News', Icon: Bot },
   { id: 'social', label: 'Social Trends', shortLabel: 'Social', Icon: Flame },
   { id: 'github', label: 'GitHub', shortLabel: 'GitHub', Icon: Star },
+  { id: 'videos', label: 'Videos', shortLabel: 'Videos', Icon: Clapperboard },
 ];
 
 export function Header({
@@ -109,7 +110,7 @@ export function Header({
         <nav
           role="tablist"
           aria-label="PulseAI feeds"
-          className="grid h-11 grid-cols-3 gap-1 sm:flex sm:gap-6"
+          className="grid h-11 grid-cols-4 gap-0.5 sm:flex sm:gap-6"
         >
           {TABS.map(({ id, label, shortLabel, Icon }) => {
             const isActive = activeTab === id;
@@ -122,7 +123,7 @@ export function Header({
                 aria-selected={isActive}
                 aria-controls={`panel-${id}`}
                 onClick={() => onSelectTab(id)}
-                className={`relative flex h-full items-center justify-center gap-1.5 px-2 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors sm:justify-start sm:px-1 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
+                className={`relative flex h-full items-center justify-center gap-1 px-1 text-[12px] sm:gap-1.5 sm:px-2 sm:text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors sm:justify-start sm:px-1 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
                   isActive
                     ? 'text-[var(--accent)]'
                     : 'text-[var(--text-2)] hover:text-[var(--text)]'

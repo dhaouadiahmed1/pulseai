@@ -90,6 +90,7 @@ export function FeedCard({ item, index, nowMs, showInstallGuide = false }: FeedC
   const isGitHub = item.source === 'github';
   const isDevTo = item.source === 'devto';
   const isMastodon = item.source === 'mastodon';
+  const isYouTube = item.source === 'youtube';
   // Cap stagger delay so cards below the fold never wait noticeably
   const delayMs = Math.min(index, 8) * 28;
 
@@ -103,7 +104,7 @@ export function FeedCard({ item, index, nowMs, showInstallGuide = false }: FeedC
     >
       <div>
         {/* Optional DEV.to cover image */}
-        {isDevTo && item.coverImage && (
+        {(isDevTo || isYouTube) && item.coverImage && (
           <CoverImage src={item.coverImage} alt={item.title} />
         )}
 
@@ -310,6 +311,7 @@ export function FeedCard({ item, index, nowMs, showInstallGuide = false }: FeedC
                     <ArrowUp className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                   )}
                   {formatCompactNumber(item.points)}
+                  {isYouTube && item.points > 0 ? ' views' : ''}
                 </span>
               )}
               {typeof item.comments === 'number' && (

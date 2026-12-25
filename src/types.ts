@@ -1,4 +1,4 @@
-export type TabId = 'ai' | 'social' | 'github';
+export type TabId = 'ai' | 'social' | 'github' | 'videos';
 
 export type SourceId =
   | 'techcrunch'
@@ -7,7 +7,8 @@ export type SourceId =
   | 'hackernews'
   | 'devto'
   | 'mastodon'
-  | 'github';
+  | 'github'
+  | 'youtube';
 
 export type GitHubCategory = 'android' | 'windows' | 'os' | 'coding';
 

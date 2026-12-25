@@ -15,6 +15,7 @@ import {
   fetchSocialTrends,
   filterFeedItems,
 } from './services/feeds';
+import { fetchRepoVideos } from './services/videos';
 import type {
   FeedResult,
   GitHubCategory,
@@ -29,7 +30,8 @@ function getCacheKey(
   githubMode: GitHubMode,
   githubRange: GitHubTimeRange
 ): string {
-  if (tab === 'github') return `github:${githubCategory}:${githubMode}:${githubRange}`;
+  if (tab === 'github' || tab === 'videos')
+    return `${tab}:${githubCategory}:${githubMode}:${githubRange}`;
   return tab;
 }
 
@@ -65,6 +67,7 @@ export default function App() {
     ai: '',
     social: '',
     github: '',
+    videos: '',
   });
   const [feedState, setFeedState] = useState<Record<string, FeedResult>>({});
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
@@ -118,6 +121,8 @@ export default function App() {
           result = await fetchAiNews();
         } else if (tab === 'social') {
           result = await fetchSocialTrends();
+        } else if (tab === 'videos') {
+          result = await fetchRepoVideos(category, range, mode);
         } else {
           result = await fetchGitHubRepos(category, range, mode);
         }
