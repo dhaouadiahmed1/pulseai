@@ -38,7 +38,6 @@ const PLACEHOLDERS: Record<TabId, string> = {
   ai: 'Search AI news, models, or sources...',
   social: 'Search HN, DEV.to, or Mastodon...',
   github: 'Search repos, languages, or topics...',
-  videos: 'Search videos or repos...',
 };
 
 export function FeedToolbar({
@@ -94,7 +93,7 @@ export function FeedToolbar({
         )}
       </div>
 
-      {(activeTab === 'github' || activeTab === 'videos') && (
+      {activeTab === 'github' && (
         <div className="space-y-2.5">
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2">

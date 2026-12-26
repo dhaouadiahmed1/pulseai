@@ -1,4 +1,4 @@
-export type TabId = 'ai' | 'social' | 'github' | 'videos';
+export type TabId = 'ai' | 'social' | 'github';
 
 export type SourceId =
   | 'techcrunch'

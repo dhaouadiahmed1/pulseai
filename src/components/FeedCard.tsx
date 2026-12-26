@@ -6,6 +6,7 @@ import {
   GitFork,
   Heart,
   MessageSquare,
+  Play,
   Repeat2,
   Star,
 } from 'lucide-react';
@@ -194,6 +195,29 @@ export function FeedCard({ item, index, nowMs, showInstallGuide = false }: FeedC
           </div>
         )}
       </div>
+
+      {isGitHub && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label={`Watch videos about ${item.title} on YouTube`}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.open(
+                `https://www.youtube.com/results?search_query=${encodeURIComponent(item.title)}`,
+                '_blank',
+                'noopener,noreferrer'
+              );
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--accent)]"
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            Videos
+          </span>
+        </div>
+      )}
 
       {showInstallGuide && isGitHub && (
         <div className="mt-3">

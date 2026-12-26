@@ -1,4 +1,4 @@
-import { Bot, Clapperboard, Flame, MonitorSmartphone, Moon, RefreshCw, Star, Sun } from 'lucide-react';
+import { Bot, Flame, MonitorSmartphone, Moon, RefreshCw, Star, Sun } from 'lucide-react';
 import type { TabId } from '../types';
 import { formatClockTime } from '../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -17,7 +17,6 @@ const TABS: ReadonlyArray<{ id: TabId; label: string; shortLabel: string; Icon: 
   { id: 'ai', label: 'AI News', shortLabel: 'AI News', Icon: Bot },
   { id: 'social', label: 'Social Trends', shortLabel: 'Social', Icon: Flame },
   { id: 'github', label: 'GitHub', shortLabel: 'GitHub', Icon: Star },
-  { id: 'videos', label: 'Videos', shortLabel: 'Videos', Icon: Clapperboard },
 ];
 
 export function Header({
