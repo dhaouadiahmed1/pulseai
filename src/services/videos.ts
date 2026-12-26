@@ -9,17 +9,19 @@ import { fetchGitHubRepos } from './feeds';
  * to the YouTube search for it, so the section never looks broken.
  */
 
+// Instance health checked 2026-12-25 evening: only private.coffee (Piped)
+// and yt.chocolatemoo53.com (Invidious) answered with video results.
+// kavin.rocks (521) and leptons.xyz (502) kept as later fallbacks in case
+// they recover; adminforge (410), api.piped.yt (DNS gone), inv.nadeko.net
+// (search endpoint disabled) and nerdvpn.de (auth required) removed.
 const PIPED_INSTANCES = [
+  'https://api.piped.private.coffee',
   'https://pipedapi.kavin.rocks',
-  'https://pipedapi.adminforge.de',
-  'https://api.piped.yt',
   'https://pipedapi.leptons.xyz',
 ];
 
 const INVIDIOUS_INSTANCES = [
-  'https://inv.nadeko.net',
-  'https://invidious.nerdvpn.de',
-  'https://invidious.jing.rocks',
+  'https://yt.chocolatemoo53.com',
 ];
 
 interface PipedItem {
