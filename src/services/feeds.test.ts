@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  RSS_FEEDS,
   buildGitHubSearchUrl,
   buildGitHubSearchUrls,
   combineAiNews,
@@ -37,7 +38,7 @@ test('parseRss2Json parses items and strips HTML description', () => {
   assert.equal(items[0].publishedAt, Date.UTC(2026, 11, 20, 10, 0, 0));
 });
 
-test('parseRssXml parses RSS items with CDATA (rss2json fallback)', () => {
+test('parseRssXml parses RSS items with CDATA (own /api/rss proxy)', () => {
   const xml = `<?xml version="1.0"?><rss><channel>
     <item><title><![CDATA[AI &amp; Chips]]></title>
     <link>https://techcrunch.com/2026/12/ai-chips/</link>
@@ -52,6 +53,11 @@ test('parseRssXml parses RSS items with CDATA (rss2json fallback)', () => {
   assert.equal(items[0].description, 'New & faster.');
   assert.equal(items[0].publishedAt, Date.UTC(2026, 11, 27, 10, 0, 0));
   assert.equal(parseRssXml('<html>blocked</html>', 'venturebeat', 'VentureBeat').length, 0);
+});
+
+test('TechCrunch has a main-feed fallback (rss2json 500 on the AI feed, 27 Dec 2026)', () => {
+  const tc = RSS_FEEDS.find((f) => f.source === 'techcrunch');
+  assert.equal(tc?.fallbackUrl, 'https://techcrunch.com/feed/');
 });
 
 test('parseHnHits uses discussion URL and strips bare URLs from story_text', () => {

@@ -20,11 +20,20 @@ import {
 
 const FETCH_TIMEOUT_MS = 10_000;
 
-export const RSS_FEEDS: ReadonlyArray<{ source: SourceId; label: string; url: string }> = [
+export const RSS_FEEDS: ReadonlyArray<{
+  source: SourceId;
+  label: string;
+  url: string;
+  fallbackUrl?: string;
+}> = [
   {
     source: 'techcrunch',
     label: 'TechCrunch',
     url: 'https://techcrunch.com/category/artificial-intelligence/feed/',
+    // rss2json returned HTTP 500 converting the AI-category feed on
+    // 27 Dec 2026 ("Could not reach TechCrunch" in the app) while the main
+    // feed converted fine with fresh items, so fall back to it.
+    fallbackUrl: 'https://techcrunch.com/feed/',
   },
   {
     source: 'verge',
@@ -177,7 +186,7 @@ function xmlTagText(block: string, tag: string): string {
   return match[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
 }
 
-/** Parse a raw RSS 2.0 / Atom document (fallback when rss2json cannot fetch a feed). */
+/** Parse a raw RSS 2.0 / Atom document (from PulseAI's own /api/rss proxy). */
 export function parseRssXml(xml: string, source: SourceId, sourceLabel: string): FeedItem[] {
   const blocks =
     xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) ??
@@ -423,11 +432,19 @@ async function fetchJsonWithTimeout(url: string, init?: RequestInit): Promise<Re
 }
 
 async function fetchRssFeed(feed: (typeof RSS_FEEDS)[number]): Promise<FeedItem[]> {
-  // rss2json's free fetcher intermittently cannot reach some publishers
-  // (TechCrunch / VentureBeat showed "Could not reach" on 27 Dec 2026 while
-  // other sources loaded), so fall back to raw-RSS CORS proxies and parse
-  // the XML ourselves before giving up on a source.
+  // Primary: PulseAI's own server-side proxy (api/rss.js on Vercel), which
+  // fetches the publisher feed directly. The free rss2json converter this
+  // used before intermittently failed per publisher and rate-limits
+  // keyless use ("Could not reach TechCrunch / VentureBeat", 27 Dec 2026),
+  // so it is only a fallback now, then the feed's fallback URL if it has
+  // one (TechCrunch main feed).
   const attempts: Array<() => Promise<FeedItem[]>> = [
+    async () => {
+      const endpoint = `https://pulseai-phi-seven.vercel.app/api/rss?source=${feed.source}`;
+      const response = await fetchJsonWithTimeout(endpoint);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return parseRssXml(await response.text(), feed.source, feed.label);
+    },
     async () => {
       const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed.url)}`;
       const response = await fetchJsonWithTimeout(endpoint);
@@ -435,19 +452,17 @@ async function fetchRssFeed(feed: (typeof RSS_FEEDS)[number]): Promise<FeedItem[
       const data = (await response.json()) as Rss2JsonResponse;
       return parseRss2Json(data, feed.source, feed.label);
     },
-    async () => {
-      const endpoint = `https://api.allorigins.win/raw?url=${encodeURIComponent(feed.url)}`;
-      const response = await fetchJsonWithTimeout(endpoint);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return parseRssXml(await response.text(), feed.source, feed.label);
-    },
-    async () => {
-      const endpoint = `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(feed.url)}`;
-      const response = await fetchJsonWithTimeout(endpoint);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return parseRssXml(await response.text(), feed.source, feed.label);
-    },
   ];
+  if (feed.fallbackUrl) {
+    const fallbackUrl = feed.fallbackUrl;
+    attempts.push(async () => {
+      const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(fallbackUrl)}`;
+      const response = await fetchJsonWithTimeout(endpoint);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = (await response.json()) as Rss2JsonResponse;
+      return parseRss2Json(data, feed.source, feed.label);
+    });
+  }
   let lastError: unknown = null;
   for (const attempt of attempts) {
     try {
