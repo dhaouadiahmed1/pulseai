@@ -12,6 +12,7 @@ import {
   parseMastodonStatuses,
   parseMastodonTags,
   parseRss2Json,
+  parseRssXml,
 } from './feeds';
 
 test('parseRss2Json parses items and strips HTML description', () => {
@@ -34,6 +35,23 @@ test('parseRss2Json parses items and strips HTML description', () => {
   assert.equal(items[0].sourceLabel, 'TechCrunch');
   assert.equal(items[0].description, 'Faster inference & lower power.');
   assert.equal(items[0].publishedAt, Date.UTC(2026, 11, 20, 10, 0, 0));
+});
+
+test('parseRssXml parses RSS items with CDATA (rss2json fallback)', () => {
+  const xml = `<?xml version="1.0"?><rss><channel>
+    <item><title><![CDATA[AI &amp; Chips]]></title>
+    <link>https://techcrunch.com/2026/12/ai-chips/</link>
+    <guid>https://techcrunch.com/?p=1</guid>
+    <pubDate>Sat, 27 Dec 2026 10:00:00 +0000</pubDate>
+    <description><![CDATA[<p>New &amp; faster.</p>]]></description></item>
+    <item><title>No link</title></item>
+  </channel></rss>`;
+  const items = parseRssXml(xml, 'techcrunch', 'TechCrunch');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'AI & Chips');
+  assert.equal(items[0].description, 'New & faster.');
+  assert.equal(items[0].publishedAt, Date.UTC(2026, 11, 27, 10, 0, 0));
+  assert.equal(parseRssXml('<html>blocked</html>', 'venturebeat', 'VentureBeat').length, 0);
 });
 
 test('parseHnHits uses discussion URL and strips bare URLs from story_text', () => {

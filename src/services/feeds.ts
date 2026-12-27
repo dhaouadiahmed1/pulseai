@@ -171,6 +171,44 @@ export function parseRss2Json(
   return results;
 }
 
+function xmlTagText(block: string, tag: string): string {
+  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i'));
+  if (!match) return '';
+  return match[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
+}
+
+/** Parse a raw RSS 2.0 / Atom document (fallback when rss2json cannot fetch a feed). */
+export function parseRssXml(xml: string, source: SourceId, sourceLabel: string): FeedItem[] {
+  const blocks =
+    xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) ??
+    xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) ??
+    [];
+  const results: FeedItem[] = [];
+  for (const block of blocks) {
+    const title = stripHtml(xmlTagText(block, 'title'));
+    // RSS uses <link>url</link>; Atom uses <link href="url"/>
+    const atomHref = block.match(/<link[^>]*\bhref="([^"]+)"/i)?.[1] ?? '';
+    const url = safeExternalUrl(stripHtml(xmlTagText(block, 'link')) || atomHref);
+    if (!title || url === '#') continue;
+    const rawDesc =
+      xmlTagText(block, 'description') || xmlTagText(block, 'summary') || xmlTagText(block, 'content');
+    const guid = stripHtml(xmlTagText(block, 'guid')) || stripHtml(xmlTagText(block, 'id'));
+    results.push({
+      id: `${source}:${guid || url}`,
+      title,
+      url,
+      source,
+      sourceLabel,
+      description: truncateText(stripHtml(rawDesc), 165),
+      publishedAt: parseDateMs(
+        xmlTagText(block, 'pubDate') || xmlTagText(block, 'published') || xmlTagText(block, 'updated')
+      ),
+      domain: extractDomain(url),
+    });
+  }
+  return results;
+}
+
 export function parseHnHits(payload: HnResponse, idPrefix: string = 'hn'): FeedItem[] {
   const hits = Array.isArray(payload.hits) ? payload.hits : [];
   const results: FeedItem[] = [];
@@ -384,16 +422,50 @@ async function fetchJsonWithTimeout(url: string, init?: RequestInit): Promise<Re
   }
 }
 
-export async function fetchAiNews(): Promise<FeedResult> {
-  const rssTasks = RSS_FEEDS.map(async (feed) => {
-    const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed.url)}`;
-    const response = await fetchJsonWithTimeout(endpoint);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+async function fetchRssFeed(feed: (typeof RSS_FEEDS)[number]): Promise<FeedItem[]> {
+  // rss2json's free fetcher intermittently cannot reach some publishers
+  // (TechCrunch / VentureBeat showed "Could not reach" on 27 Dec 2026 while
+  // other sources loaded), so fall back to raw-RSS CORS proxies and parse
+  // the XML ourselves before giving up on a source.
+  const attempts: Array<() => Promise<FeedItem[]>> = [
+    async () => {
+      const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed.url)}`;
+      const response = await fetchJsonWithTimeout(endpoint);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = (await response.json()) as Rss2JsonResponse;
+      return parseRss2Json(data, feed.source, feed.label);
+    },
+    async () => {
+      const endpoint = `https://api.allorigins.win/raw?url=${encodeURIComponent(feed.url)}`;
+      const response = await fetchJsonWithTimeout(endpoint);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return parseRssXml(await response.text(), feed.source, feed.label);
+    },
+    async () => {
+      const endpoint = `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(feed.url)}`;
+      const response = await fetchJsonWithTimeout(endpoint);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return parseRssXml(await response.text(), feed.source, feed.label);
+    },
+  ];
+  let lastError: unknown = null;
+  for (const attempt of attempts) {
+    try {
+      const items = await attempt();
+      if (items.length > 0) return items;
+      lastError = new Error(`Empty ${feed.label} feed`);
+    } catch (error) {
+      lastError = error;
     }
-    const data = (await response.json()) as Rss2JsonResponse;
-    return { label: feed.label, items: parseRss2Json(data, feed.source, feed.label) };
-  });
+  }
+  throw lastError instanceof Error ? lastError : new Error(`Could not load ${feed.label}`);
+}
+
+export async function fetchAiNews(): Promise<FeedResult> {
+  const rssTasks = RSS_FEEDS.map(async (feed) => ({
+    label: feed.label,
+    items: await fetchRssFeed(feed),
+  }));
 
   const hnTask = (async () => {
     const thirtyDaysAgoSec = Math.floor((Date.now() - 30 * 24 * 60 * 60 * 1000) / 1000);
