@@ -13,7 +13,12 @@ const FEEDS = {
     'https://techcrunch.com/feed/',
   ],
   verge: ['https://www.theverge.com/rss/ai-artificial-intelligence/index.xml'],
-  venturebeat: ['https://venturebeat.com/category/ai/feed/'],
+  venturebeat: [
+    'https://venturebeat.com/category/ai/feed/',
+    // VentureBeat intermittently refuses the category feed upstream
+    // (worked in one retest, failed twice in another, 27 Dec 2026).
+    'https://venturebeat.com/feed/',
+  ],
 };
 
 export default async function handler(req, res) {
@@ -24,7 +29,8 @@ export default async function handler(req, res) {
     return;
   }
   let lastStatus = 502;
-  for (const url of urls) {
+  // Two passes: upstream refusals are intermittent, a retry often lands.
+  for (const url of [...urls, ...urls]) {
     try {
       const upstream = await fetch(url, {
         headers: {
