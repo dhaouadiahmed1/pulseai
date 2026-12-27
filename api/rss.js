@@ -14,10 +14,10 @@ const FEEDS = {
   ],
   verge: ['https://www.theverge.com/rss/ai-artificial-intelligence/index.xml'],
   venturebeat: [
-    'https://venturebeat.com/category/ai/feed/',
-    // VentureBeat intermittently refuses the category feed upstream
-    // (worked in one retest, failed twice in another, 27 Dec 2026).
+    // Main feed first: the category/ai feed is stale (items 4-11 months
+    // old on 27 Dec 2026) and intermittently refused upstream.
     'https://venturebeat.com/feed/',
+    'https://venturebeat.com/category/ai/feed/',
   ],
 };
 

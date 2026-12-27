@@ -43,7 +43,9 @@ export const RSS_FEEDS: ReadonlyArray<{
   {
     source: 'venturebeat',
     label: 'VentureBeat',
-    url: 'https://venturebeat.com/category/ai/feed/',
+    // Main feed: category/ai feed is stale (months-old items, 27 Dec 2026).
+    url: 'https://venturebeat.com/feed/',
+    fallbackUrl: 'https://venturebeat.com/category/ai/feed/',
   },
 ];
 
