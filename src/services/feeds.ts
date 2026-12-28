@@ -822,6 +822,75 @@ export function buildGitHubSearchUrl(
   return buildGitHubSearchUrls(category, range, mode, nowMs)[0];
 }
 
+export interface GitHubQueryOutcome {
+  ok: boolean;
+  status?: number; // HTTP status when the query got a response
+  rateLimitResetMs?: number | null;
+}
+
+/**
+ * Turn per-query outcomes into the errors to surface. Multi-query categories
+ * (os/coding/ai) used to merge whichever queries succeeded and silently drop
+ * the rest, so a GitHub rate limit showed a truncated list with no warning
+ * (Jarvis, 28 Dec 2026). Now: some queries ok + items to show = partial
+ * warning beside the list; no query ok (or nothing to show) = full error,
+ * same as before.
+ */
+export function gitHubQueryErrors(
+  outcomes: GitHubQueryOutcome[],
+  itemCount: number,
+  nowMs: number = Date.now()
+): SourceError[] {
+  const failures = outcomes.filter((o) => !o.ok);
+  if (failures.length === 0) return [];
+  const successes = outcomes.length - failures.length;
+  const rateLimited = failures.some((o) => o.status === 403 || o.status === 429);
+  const resetMs = failures
+    .map((o) => o.rateLimitResetMs)
+    .filter((ms): ms is number => typeof ms === 'number' && ms > nowMs)
+    .sort((a, b) => a - b)[0];
+  const resetNote = resetMs
+    ? ` Resets around ${formatClockTime(resetMs)}.`
+    : ' Try Refresh in a few minutes.';
+
+  if (successes > 0 && itemCount > 0) {
+    return [
+      {
+        source: 'GitHub',
+        message: rateLimited
+          ? `GitHub rate limit — showing partial results (${successes} of ${outcomes.length} searches loaded).${resetNote}`
+          : `Some GitHub searches failed — showing partial results (${successes} of ${outcomes.length} searches loaded). Try Refresh.`,
+        isRateLimit: rateLimited || undefined,
+      },
+    ];
+  }
+
+  if (rateLimited) {
+    return [
+      {
+        source: 'GitHub',
+        message: `GitHub API rate limit reached. Unauthenticated requests are limited to 60 per hour.${resetNote}`,
+        isRateLimit: true,
+      },
+    ];
+  }
+  const httpFailure = failures.find((o) => typeof o.status === 'number');
+  if (httpFailure) {
+    return [
+      {
+        source: 'GitHub',
+        message: `GitHub search returned an error (HTTP ${httpFailure.status}).`,
+      },
+    ];
+  }
+  return [
+    {
+      source: 'GitHub',
+      message: 'Could not reach GitHub. Check your connection and try again.',
+    },
+  ];
+}
+
 export async function fetchGitHubRepos(
   category: GitHubCategory,
   range: GitHubTimeRange,
@@ -829,72 +898,45 @@ export async function fetchGitHubRepos(
 ): Promise<FeedResult> {
   const urls = buildGitHubSearchUrls(category, range, mode);
   const fetchedAt = Date.now();
-  try {
-    const responses = await Promise.all(
-      urls.map((u) =>
-        fetchJsonWithTimeout(u, { headers: { Accept: 'application/vnd.github+json' } })
-      )
-    );
-    const response = responses.find((r) => r.ok) ?? responses[0];
-
-    if (response.status === 403) {
-      const resetHeader = response.headers.get('x-ratelimit-reset');
-      let resetNote = 'Please try again in a few minutes.';
-      if (resetHeader) {
-        const resetMs = Number.parseInt(resetHeader, 10) * 1000;
-        if (Number.isFinite(resetMs) && resetMs > Date.now()) {
-          resetNote = `Resets around ${formatClockTime(resetMs)}.`;
-        }
+  const settled = await Promise.allSettled(
+    urls.map(async (u): Promise<{ outcome: GitHubQueryOutcome; payload?: GitHubSearchResponse }> => {
+      const response = await fetchJsonWithTimeout(u, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!response.ok) {
+        const resetHeader = response.headers.get('x-ratelimit-reset');
+        const resetMs = resetHeader ? Number.parseInt(resetHeader, 10) * 1000 : NaN;
+        return {
+          outcome: {
+            ok: false,
+            status: response.status,
+            rateLimitResetMs: Number.isFinite(resetMs) ? resetMs : null,
+          },
+        };
       }
-      return {
-        items: [],
-        errors: [
-          {
-            source: 'GitHub',
-            message: `GitHub API rate limit reached (403). Unauthenticated requests are limited to 60 per hour. ${resetNote}`,
-            isRateLimit: true,
-          },
-        ],
-        fetchedAt,
-      };
-    }
+      return { outcome: { ok: true, status: response.status }, payload: (await response.json()) as GitHubSearchResponse };
+    })
+  );
 
-    if (!response.ok) {
-      return {
-        items: [],
-        errors: [
-          {
-            source: 'GitHub',
-            message: `GitHub search returned an error (HTTP ${response.status}).`,
-          },
-        ],
-        fetchedAt,
-      };
+  const outcomes: GitHubQueryOutcome[] = [];
+  const payloads: GitHubSearchResponse[] = [];
+  for (const result of settled) {
+    if (result.status === 'fulfilled') {
+      outcomes.push(result.value.outcome);
+      if (result.value.payload) payloads.push(result.value.payload);
+    } else {
+      outcomes.push({ ok: false }); // network error / timeout / bad JSON
     }
-
-    const payloads = (await Promise.all(
-      responses.filter((r) => r.ok).map((r) => r.json())
-    )) as GitHubSearchResponse[];
-    const merged = rankGitHubRepos(
-      deduplicateByUrl(payloads.flatMap((data) => parseGitHubRepos(data, mode))),
-      mode,
-      fetchedAt
-    );
-    return {
-      items: merged,
-      errors: [],
-      fetchedAt,
-    };
-  } catch {
-    return {
-      items: [],
-      errors: [
-        {
-          source: 'GitHub',
-          message: 'Could not reach GitHub. Check your connection and try again.',
-        },
-      ],
-      fetchedAt,
-    };
   }
+
+  const merged = rankGitHubRepos(
+    deduplicateByUrl(payloads.flatMap((data) => parseGitHubRepos(data, mode))),
+    mode,
+    fetchedAt
+  );
+  return {
+    items: merged,
+    errors: gitHubQueryErrors(outcomes, merged.length, fetchedAt),
+    fetchedAt,
+  };
 }

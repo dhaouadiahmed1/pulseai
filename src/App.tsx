@@ -104,7 +104,11 @@ export default function App() {
           setLoadingKey((prev) => (prev === key ? null : prev));
           return;
         }
-      } else {
+      }
+      // Remember any fuller cached result before a forced refresh clears it,
+      // so a partial (e.g. rate-limited) result cannot poison the cache.
+      const previousCached = getCachedFeed(key);
+      if (forceRefresh) {
         clearFeedCache(key);
       }
 
@@ -125,13 +129,16 @@ export default function App() {
           result = await fetchGitHubRepos(category, range, mode);
         }
 
-        const hasRateLimit = result.errors.some((e) => e.isRateLimit);
-        if (
-          result.items.length > 0 ||
-          (result.mastodonPosts?.length ?? 0) > 0 ||
-          (!hasRateLimit && result.errors.length === 0)
-        ) {
+        if (result.errors.length === 0) {
           setCachedFeed(key, result);
+        } else if (
+          previousCached &&
+          previousCached.errors.length === 0 &&
+          previousCached.items.length > result.items.length
+        ) {
+          // Partial result: show it with its warning, but keep the fuller
+          // cached result (original expiry preserved via its fetchedAt).
+          setCachedFeed(key, previousCached);
         }
 
         setFeedState((prev) => ({ ...prev, [key]: result }));

@@ -19,6 +19,7 @@ import {
   parseRssXml,
   rankGitHubRepos,
   starVelocity,
+  gitHubQueryErrors,
 } from './feeds';
 import type { FeedItem } from '../types';
 
@@ -533,4 +534,41 @@ test('rankGitHubRepos collapses same-name copies before the per-owner cap', () =
     rankGitHubRepos(items, 'new', NOW).map((i) => i.title),
     ['real-dev/hot', 'blood-lang/blood-lang']
   );
+});
+
+test('gitHubQueryErrors warns on partial rate-limit failure beside items', () => {
+  const now = Date.UTC(2026, 11, 28, 18, 0, 0);
+  const errors = gitHubQueryErrors(
+    [{ ok: true, status: 200 }, { ok: false, status: 403, rateLimitResetMs: now + 30 * 60_000 }, { ok: true, status: 200 }],
+    25,
+    now
+  );
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].isRateLimit, true);
+  assert.match(errors[0].message, /rate limit — showing partial results \(2 of 3 searches loaded\)/);
+  assert.match(errors[0].message, /Resets around/);
+});
+
+test('gitHubQueryErrors: all queries rate-limited is a full error, no partial claim', () => {
+  const errors = gitHubQueryErrors(
+    [{ ok: false, status: 429 }, { ok: false, status: 403 }],
+    0,
+    Date.now()
+  );
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].isRateLimit, true);
+  assert.doesNotMatch(errors[0].message, /partial/);
+});
+
+test('gitHubQueryErrors: partial non-rate-limit failure and clean run', () => {
+  assert.deepEqual(gitHubQueryErrors([{ ok: true }, { ok: true }], 10), []);
+  const errors = gitHubQueryErrors([{ ok: true }, { ok: false }], 10);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].isRateLimit, undefined);
+  assert.match(errors[0].message, /partial results \(1 of 2 searches loaded\)/);
+  // Single-query category failing outright keeps the full-error behavior.
+  const single = gitHubQueryErrors([{ ok: false, status: 500 }], 0);
+  assert.match(single[0].message, /HTTP 500/);
+  const network = gitHubQueryErrors([{ ok: false }, { ok: false }], 0);
+  assert.match(network[0].message, /Could not reach GitHub/);
 });
