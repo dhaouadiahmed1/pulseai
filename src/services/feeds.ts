@@ -142,6 +142,9 @@ interface GitHubRepo {
 interface GitHubSearchResponse {
   items?: GitHubRepo[];
   message?: string;
+  // GitHub sets this when a search times out server-side: HTTP 200, but
+  // items may be missing (Jarvis saw AI Tools drop 46 -> 29 with no banner).
+  incomplete_results?: boolean;
 }
 
 function parseDateMs(raw?: string): number {
@@ -826,6 +829,7 @@ export interface GitHubQueryOutcome {
   ok: boolean;
   status?: number; // HTTP status when the query got a response
   rateLimitResetMs?: number | null;
+  incomplete?: boolean; // HTTP 200 but GitHub flagged incomplete_results
 }
 
 /**
@@ -842,7 +846,22 @@ export function gitHubQueryErrors(
   nowMs: number = Date.now()
 ): SourceError[] {
   const failures = outcomes.filter((o) => !o.ok);
-  if (failures.length === 0) return [];
+  const incomplete = outcomes.filter((o) => o.ok && o.incomplete);
+  if (failures.length === 0 && incomplete.length === 0) return [];
+  if (failures.length === 0) {
+    // Every query answered, but GitHub truncated at least one server-side.
+    // Still a partial list: warn beside the items (and, via errors being
+    // non-empty, keep it out of the cache) instead of showing it as complete.
+    return [
+      {
+        source: 'GitHub',
+        message:
+          itemCount > 0
+            ? `GitHub returned incomplete results — showing partial results (${incomplete.length} of ${outcomes.length} searches truncated). Try Refresh.`
+            : 'GitHub returned incomplete results. Try Refresh.',
+      },
+    ];
+  }
   const successes = outcomes.length - failures.length;
   const rateLimited = failures.some((o) => o.status === 403 || o.status === 429);
   const resetMs = failures
@@ -914,7 +933,15 @@ export async function fetchGitHubRepos(
           },
         };
       }
-      return { outcome: { ok: true, status: response.status }, payload: (await response.json()) as GitHubSearchResponse };
+      const payload = (await response.json()) as GitHubSearchResponse;
+      return {
+        outcome: {
+          ok: true,
+          status: response.status,
+          incomplete: payload.incomplete_results === true || undefined,
+        },
+        payload,
+      };
     })
   );
 

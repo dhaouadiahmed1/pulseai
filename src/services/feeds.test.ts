@@ -572,3 +572,13 @@ test('gitHubQueryErrors: partial non-rate-limit failure and clean run', () => {
   const network = gitHubQueryErrors([{ ok: false }, { ok: false }], 0);
   assert.match(network[0].message, /Could not reach GitHub/);
 });
+
+test('gitHubQueryErrors warns on incomplete_results truncation beside items', () => {
+  const errors = gitHubQueryErrors(
+    [{ ok: true, status: 200 }, { ok: true, status: 200, incomplete: true }, { ok: true, status: 200 }],
+    29
+  );
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].isRateLimit, undefined);
+  assert.match(errors[0].message, /incomplete results — showing partial results \(1 of 3 searches truncated\)/);
+});
