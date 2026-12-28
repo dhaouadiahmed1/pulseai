@@ -57,13 +57,13 @@
 }
 
 @keyframes tabPanelIn {
+  /* Opacity only: a translateY here briefly slid the incoming panel
+     under the sticky header, overlapping the previous tab (28 Dec video). */
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 

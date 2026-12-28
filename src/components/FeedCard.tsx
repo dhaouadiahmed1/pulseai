@@ -104,8 +104,8 @@ export function FeedCard({ item, index, nowMs, showInstallGuide = false }: FeedC
       className="animate-card-in group flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 transition-colors duration-150 hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
     >
       <div>
-        {/* Optional DEV.to cover image */}
-        {(isDevTo || isYouTube) && item.coverImage && (
+        {/* Optional cover image (DEV.to, YouTube, RSS thumbnails) */}
+        {item.coverImage && (
           <CoverImage src={item.coverImage} alt={item.title} />
         )}
 

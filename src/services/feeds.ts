@@ -58,6 +58,8 @@ interface Rss2JsonItem {
   description?: string;
   content?: string;
   guid?: string;
+  thumbnail?: string;
+  enclosure?: { link?: string; type?: string };
 }
 
 interface Rss2JsonResponse {
@@ -152,6 +154,17 @@ function parseDateMs(raw?: string): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+/** First https image URL from candidates / HTML, or undefined. */
+export function extractCoverImage(candidates: Array<string | undefined>, html = ''): string | undefined {
+  const imgSrc = html.match(/<img[^>]+\bsrc=["']([^"']+)["']/i)?.[1];
+  for (const raw of [...candidates, imgSrc]) {
+    if (!raw) continue;
+    const url = safeExternalUrl(raw.replace(/&amp;/g, '&').trim());
+    if (url !== '#' && url.startsWith('https://')) return url;
+  }
+  return undefined;
+}
+
 export function parseRss2Json(
   payload: Rss2JsonResponse,
   source: SourceId,
@@ -176,6 +189,10 @@ export function parseRss2Json(
       sourceLabel,
       description,
       publishedAt: parseDateMs(item.pubDate),
+      coverImage: extractCoverImage(
+        [item.thumbnail, item.enclosure?.type?.startsWith('image') ? item.enclosure.link : undefined],
+        rawDesc
+      ),
       domain: extractDomain(url),
     });
   }
@@ -204,6 +221,11 @@ export function parseRssXml(xml: string, source: SourceId, sourceLabel: string):
     const rawDesc =
       xmlTagText(block, 'description') || xmlTagText(block, 'summary') || xmlTagText(block, 'content');
     const guid = stripHtml(xmlTagText(block, 'guid')) || stripHtml(xmlTagText(block, 'id'));
+    const mediaUrl =
+      block.match(/<media:(?:content|thumbnail)[^>]*\burl=["']([^"']+)["']/i)?.[1] ??
+      block.match(/<enclosure[^>]*\btype=["']image\/[^"']*["'][^>]*\burl=["']([^"']+)["']/i)?.[1] ??
+      block.match(/<enclosure[^>]*\burl=["']([^"']+)["'][^>]*\btype=["']image\//i)?.[1];
+    const contentHtml = xmlTagText(block, 'content:encoded') || xmlTagText(block, 'content');
     results.push({
       id: `${source}:${guid || url}`,
       title,
@@ -214,6 +236,7 @@ export function parseRssXml(xml: string, source: SourceId, sourceLabel: string):
       publishedAt: parseDateMs(
         xmlTagText(block, 'pubDate') || xmlTagText(block, 'published') || xmlTagText(block, 'updated')
       ),
+      coverImage: extractCoverImage([mediaUrl], `${rawDesc} ${contentHtml}`),
       domain: extractDomain(url),
     });
   }
@@ -632,6 +655,17 @@ export function buildGitHubSearchUrls(
           url(`topic:operating-system+created:>${dateStr}+stars:>20+forks:>2`),
           url(`topic:custom-rom+created:>${dateStr}+stars:>5+forks:>0`),
         ];
+  }
+  if (category === 'ai') {
+    // AI tools / agents / LLM projects (merged + deduped by fetchGitHubRepos).
+    const topics = ['ai-tools', 'ai-agents', 'llm'];
+    return mode === 'active'
+      ? topics.map((topic) =>
+          url(`topic:${topic}+pushed:>${dateStr}+stars:>100+forks:>5+archived:false`)
+        )
+      : topics.map((topic) =>
+          url(`topic:${topic}+created:>${dateStr}+stars:>20+forks:>2`)
+        );
   }
   if (category === 'coding') {
     // Coding tools: developer-tools / CLI / IDE topics (merged + deduped by

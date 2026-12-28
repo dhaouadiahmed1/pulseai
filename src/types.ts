@@ -12,7 +12,7 @@ export type SourceId =
 
 export type AiNewsSourceFilter = 'all' | 'techcrunch' | 'verge' | 'venturebeat' | 'hackernews';
 
-export type GitHubCategory = 'android' | 'windows' | 'os' | 'coding';
+export type GitHubCategory = 'android' | 'windows' | 'os' | 'coding' | 'ai';
 
 export type GitHubMode = 'new' | 'active';
 

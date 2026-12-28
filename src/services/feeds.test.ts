@@ -294,3 +294,51 @@ test('extractInstallSection finds install section and stops at next heading', ()
   assert.ok(genericInstallSteps(['custom-rom'])[0].includes('supported devices'));
   assert.ok(genericInstallSteps(['operating-system'])[0].includes('Releases'));
 });
+
+test('buildGitHubSearchUrls supports AI Tools topics in New and Active modes', () => {
+  const now = Date.UTC(2026, 11, 20, 12, 0, 0);
+  assert.deepEqual(buildGitHubSearchUrls('ai', 'week', 'new', now), [
+    'https://api.github.com/search/repositories?q=topic:ai-tools+created:>2026-12-13+stars:>20+forks:>2&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:ai-agents+created:>2026-12-13+stars:>20+forks:>2&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:llm+created:>2026-12-13+stars:>20+forks:>2&sort=stars&order=desc&per_page=30',
+  ]);
+  assert.deepEqual(buildGitHubSearchUrls('ai', 'day', 'active', now), [
+    'https://api.github.com/search/repositories?q=topic:ai-tools+pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:ai-agents+pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:llm+pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30',
+  ]);
+});
+
+test('RSS parsers extract https cover images, reject http', () => {
+  const xml = `<rss><channel>
+    <item><title>A</title><link>https://example.com/a</link>
+      <media:content url="https://cdn.example.com/a.jpg" medium="image"/>
+      <description>hi</description></item>
+    <item><title>B</title><link>https://example.com/b</link>
+      <enclosure url="https://cdn.example.com/b.png" type="image/png"/>
+      <description>hi</description></item>
+    <item><title>C</title><link>https://example.com/c</link>
+      <description><![CDATA[<p>x</p><img src="https://cdn.example.com/c.webp">]]></description></item>
+    <item><title>D</title><link>https://example.com/d</link>
+      <media:thumbnail url="http://insecure.example.com/d.jpg"/>
+      <description>no image</description></item>
+  </channel></rss>`;
+  const items = parseRssXml(xml, 'techcrunch', 'TechCrunch');
+  assert.deepEqual(items.map((i) => i.coverImage), [
+    'https://cdn.example.com/a.jpg',
+    'https://cdn.example.com/b.png',
+    'https://cdn.example.com/c.webp',
+    undefined,
+  ]);
+  const json = parseRss2Json(
+    { status: 'ok', items: [
+      { title: 'E', link: 'https://example.com/e', thumbnail: 'https://cdn.example.com/e.jpg', description: 'x' },
+      { title: 'F', link: 'https://example.com/f', description: '<img src="https://cdn.example.com/f.jpg">' },
+    ] },
+    'verge', 'The Verge'
+  );
+  assert.deepEqual(json.map((i) => i.coverImage), [
+    'https://cdn.example.com/e.jpg',
+    'https://cdn.example.com/f.jpg',
+  ]);
+});

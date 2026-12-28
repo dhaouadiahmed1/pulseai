@@ -24,6 +24,7 @@ const GITHUB_CATEGORIES: ReadonlyArray<{ id: GitHubCategory; label: string }> = 
   { id: 'windows', label: 'Windows' },
   { id: 'os', label: 'Custom OS' },
   { id: 'coding', label: 'Coding Tools' },
+  { id: 'ai', label: 'AI Tools' },
 ];
 
 const GITHUB_MODES: ReadonlyArray<{ id: GitHubMode; label: string }> = [
