@@ -32,6 +32,7 @@ export interface FeedItem {
   reblogs?: number;
   stars?: number;
   forks?: number;
+  createdAt?: number; // GitHub repo creation, ms (star-velocity ranking)
   language?: string;
   ownerAvatar?: string;
   ownerLogin?: string;

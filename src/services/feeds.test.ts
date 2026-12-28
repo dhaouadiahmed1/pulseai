@@ -12,9 +12,13 @@ import {
   parseHnHits,
   parseMastodonStatuses,
   parseMastodonTags,
+  capReposPerOwner,
   parseRss2Json,
   parseRssXml,
+  rankGitHubRepos,
+  starVelocity,
 } from './feeds';
+import type { FeedItem } from '../types';
 
 test('parseRss2Json parses items and strips HTML description', () => {
   const items = parseRss2Json(
@@ -341,4 +345,57 @@ test('RSS parsers extract https cover images, reject http', () => {
     'https://cdn.example.com/e.jpg',
     'https://cdn.example.com/f.jpg',
   ]);
+});
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 11, 28);
+function ghRepo(owner: string, name: string, stars: number, ageDays: number): FeedItem {
+  return {
+    id: `github:${owner}/${name}`,
+    title: `${owner}/${name}`,
+    url: `https://github.com/${owner}/${name}`,
+    source: 'github',
+    sourceLabel: 'GitHub',
+    description: '',
+    publishedAt: NOW - ageDays * DAY,
+    createdAt: NOW - ageDays * DAY,
+    stars,
+    ownerLogin: owner,
+  };
+}
+
+test('starVelocity is stars per day, floored at one day of age', () => {
+  assert.equal(starVelocity(ghRepo('a', 'x', 300, 3), NOW), 100);
+  assert.equal(starVelocity(ghRepo('a', 'y', 50, 0), NOW), 50);
+});
+
+test('rankGitHubRepos new mode ranks by velocity and caps per owner at 2', () => {
+  const items = [
+    ghRepo('blood-lang', 'r1', 1100, 5),
+    ghRepo('blood-lang', 'r2', 1100, 4),
+    ghRepo('blood-lang', 'r3', 1100, 3),
+    ghRepo('blood-lang', 'r4', 1100, 2),
+    ghRepo('real-dev', 'hot', 600, 1),
+    ghRepo('other', 'steady', 900, 10),
+  ];
+  const ranked = rankGitHubRepos(items, 'new', NOW);
+  // hot: 600/day first; blood-lang capped to its 2 fastest (r4 550, r3 ~367)
+  assert.deepEqual(
+    ranked.map((i) => i.title),
+    ['real-dev/hot', 'blood-lang/r4', 'blood-lang/r3', 'other/steady']
+  );
+});
+
+test('rankGitHubRepos active mode keeps raw stars but still caps per owner', () => {
+  const items = [
+    ghRepo('big', 'a', 5000, 900),
+    ghRepo('big', 'b', 4000, 800),
+    ghRepo('big', 'c', 3000, 700),
+    ghRepo('small', 'd', 100, 1),
+  ];
+  assert.deepEqual(
+    rankGitHubRepos(items, 'active', NOW).map((i) => i.title),
+    ['big/a', 'big/b', 'small/d']
+  );
+  assert.equal(capReposPerOwner(items).length, 3);
 });

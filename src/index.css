@@ -46,13 +46,13 @@
 
 /* Smooth compositor-only entrance and skeleton shimmer */
 @keyframes cardFadeIn {
+  /* Opacity only, like tabPanelIn: the translateY stagger made cards
+     slide under the sticky header on tab switch (28 Dec video). */
   from {
     opacity: 0;
-    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 

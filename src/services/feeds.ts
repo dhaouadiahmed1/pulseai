@@ -398,6 +398,7 @@ export function parseGitHubRepos(
       publishedAt: parseDateMs(timestamp),
       stars: typeof repo.stargazers_count === 'number' ? repo.stargazers_count : 0,
       forks: typeof repo.forks_count === 'number' ? repo.forks_count : 0,
+      createdAt: parseDateMs(repo.created_at) || undefined,
       language: repo.language ?? undefined,
       ownerAvatar: repo.owner?.avatar_url ? safeExternalUrl(repo.owner.avatar_url) : undefined,
       ownerLogin: repo.owner?.login ?? undefined,
@@ -405,6 +406,50 @@ export function parseGitHubRepos(
     });
   }
   return results;
+}
+
+// Anti-domination (Jarvis audit, 28 Dec 2026): one owner (blood-lang) held
+// 7 of the top 10 Coding Tools slots with ~1.1k-star repos created days
+// earlier. Cap each owner and, for New repos, rank by star velocity.
+export const MAX_REPOS_PER_OWNER = 2;
+
+export function starVelocity(item: FeedItem, nowMs: number = Date.now()): number {
+  const stars = item.stars ?? 0;
+  if (!item.createdAt) return stars;
+  const ageDays = Math.max((nowMs - item.createdAt) / 86_400_000, 1);
+  return stars / ageDays;
+}
+
+export function capReposPerOwner(
+  items: FeedItem[],
+  maxPerOwner: number = MAX_REPOS_PER_OWNER
+): FeedItem[] {
+  const counts = new Map<string, number>();
+  return items.filter((item) => {
+    const owner = (item.ownerLogin ?? '').toLowerCase();
+    if (!owner) return true;
+    const seen = counts.get(owner) ?? 0;
+    if (seen >= maxPerOwner) return false;
+    counts.set(owner, seen + 1);
+    return true;
+  });
+}
+
+export function rankGitHubRepos(
+  items: FeedItem[],
+  mode: GitHubMode = 'new',
+  nowMs: number = Date.now()
+): FeedItem[] {
+  const sorted = [...items].sort((a, b) => {
+    if (mode === 'new') {
+      const byVelocity = starVelocity(b, nowMs) - starVelocity(a, nowMs);
+      if (byVelocity !== 0) return byVelocity;
+    }
+    // Active mode keeps raw-star ranking: velocity since creation would
+    // bury established, actively maintained projects under new ones.
+    return (b.stars ?? 0) - (a.stars ?? 0);
+  });
+  return capReposPerOwner(sorted);
 }
 
 export function combineAiNews(itemLists: FeedItem[][]): FeedItem[] {
@@ -748,9 +793,11 @@ export async function fetchGitHubRepos(
     const payloads = (await Promise.all(
       responses.filter((r) => r.ok).map((r) => r.json())
     )) as GitHubSearchResponse[];
-    const merged = deduplicateByUrl(
-      payloads.flatMap((data) => parseGitHubRepos(data, mode))
-    ).sort((a, b) => (b.stars ?? 0) - (a.stars ?? 0));
+    const merged = rankGitHubRepos(
+      deduplicateByUrl(payloads.flatMap((data) => parseGitHubRepos(data, mode))),
+      mode,
+      fetchedAt
+    );
     return {
       items: merged,
       errors: [],
