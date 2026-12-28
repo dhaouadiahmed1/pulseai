@@ -351,7 +351,13 @@ test('RSS parsers extract https cover images, reject http', () => {
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 28);
-function ghRepo(owner: string, name: string, stars: number, ageDays: number): FeedItem {
+function ghRepo(
+  owner: string,
+  name: string,
+  stars: number,
+  ageDays: number,
+  forks = 0
+): FeedItem {
   return {
     id: `github:${owner}/${name}`,
     title: `${owner}/${name}`,
@@ -362,6 +368,7 @@ function ghRepo(owner: string, name: string, stars: number, ageDays: number): Fe
     publishedAt: NOW - ageDays * DAY,
     createdAt: NOW - ageDays * DAY,
     stars,
+    forks,
     ownerLogin: owner,
   };
 }
@@ -448,7 +455,7 @@ test('rankGitHubRepos drops filtered-theme repos in both modes', () => {
   );
 });
 
-test('dedupeReposByName keeps highest-ranked copy across owners, case-insensitive', () => {
+test('dedupeReposByName keeps most-starred copy across owners, case-insensitive', () => {
   const items = [
     ghRepo('blood-lang', 'blood-lang', 1100, 2),
     ghRepo('clone1', 'Blood-Lang', 900, 2),
@@ -459,6 +466,60 @@ test('dedupeReposByName keeps highest-ranked copy across owners, case-insensitiv
     dedupeReposByName(items).map((i) => i.title),
     ['blood-lang/blood-lang', 'other/real-tool']
   );
+});
+
+test('dedupeReposByName winner is deterministic across shuffled input order', () => {
+  // clone1 has the most stars but is NOT first in ranked order (e.g.
+  // lower star velocity); it must still be the kept copy, placed at
+  // the group's highest-ranked position, whatever the input order.
+  const copies = [
+    ghRepo('blood-lang', 'blood-lang', 1100, 2),
+    ghRepo('clone1', 'blood-lang', 1500, 30),
+    ghRepo('clone2', 'blood-lang', 800, 2),
+  ];
+  const other = ghRepo('other', 'real-tool', 100, 2);
+  const orders = [
+    [copies[0], other, copies[1], copies[2]],
+    [copies[1], copies[2], other, copies[0]],
+    [copies[2], copies[0], copies[1], other],
+  ];
+  for (const items of orders) {
+    const result = dedupeReposByName(items);
+    assert.equal(result.length, 2);
+    assert.ok(result.some((i) => i.title === 'clone1/blood-lang'));
+    assert.ok(!result.some((i) => i.title === 'blood-lang/blood-lang'));
+  }
+  // Position: winner takes the group's first (highest-ranked) slot.
+  assert.deepEqual(
+    dedupeReposByName(orders[0]).map((i) => i.title),
+    ['clone1/blood-lang', 'other/real-tool']
+  );
+});
+
+test('dedupeReposByName tiebreaks: forks, then earliest created, then alphabetical', () => {
+  // Equal stars: most forks wins.
+  assert.equal(
+    dedupeReposByName([
+      ghRepo('aaa', 'tool', 500, 10, 5),
+      ghRepo('bbb', 'tool', 500, 10, 50),
+    ])[0].title,
+    'bbb/tool'
+  );
+  // Equal stars and forks: earliest createdAt (oldest) wins.
+  assert.equal(
+    dedupeReposByName([
+      ghRepo('aaa', 'tool', 500, 2, 5),
+      ghRepo('bbb', 'tool', 500, 20, 5),
+    ])[0].title,
+    'bbb/tool'
+  );
+  // All equal: owner/name alphabetical wins, either input order.
+  for (const items of [
+    [ghRepo('zzz', 'tool', 500, 10, 5), ghRepo('aaa', 'tool', 500, 10, 5)],
+    [ghRepo('aaa', 'tool', 500, 10, 5), ghRepo('zzz', 'tool', 500, 10, 5)],
+  ]) {
+    assert.equal(dedupeReposByName(items)[0].title, 'aaa/tool');
+  }
 });
 
 test('rankGitHubRepos collapses same-name copies before the per-owner cap', () => {

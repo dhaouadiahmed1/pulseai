@@ -470,17 +470,46 @@ export function isFilteredTheme(
 }
 
 // Copies of the same repo under different accounts (e.g. blood-lang
-// clones) collapse to the highest-ranked one: dedupe by repo name only,
-// owner stripped, case-insensitive. Input must already be ranked.
+// clones) collapse to one: dedupe by repo name only, owner stripped,
+// case-insensitive. The kept copy is deterministic — most stars wins,
+// then most forks, then earliest createdAt, then owner/name
+// alphabetical — so the same input set always keeps the same copy
+// regardless of ranking mode or load order (AHMED, 28 Dec 2026). The
+// winner sits at the position of the group's highest-ranked member.
+// Input must already be ranked.
+function compareRepoCopies(a: FeedItem, b: FeedItem): number {
+  const byStars = (b.stars ?? 0) - (a.stars ?? 0);
+  if (byStars !== 0) return byStars;
+  const byForks = (b.forks ?? 0) - (a.forks ?? 0);
+  if (byForks !== 0) return byForks;
+  const byAge = (a.createdAt ?? Infinity) - (b.createdAt ?? Infinity);
+  if (byAge !== 0) return byAge;
+  return a.title.toLowerCase().localeCompare(b.title.toLowerCase());
+}
+
 export function dedupeReposByName(items: FeedItem[]): FeedItem[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
+  const winners = new Map<string, FeedItem>();
+  for (const item of items) {
     const name = item.title.split('/').pop()?.trim().toLowerCase() ?? '';
-    if (!name) return true;
-    if (seen.has(name)) return false;
-    seen.add(name);
-    return true;
-  });
+    if (!name) continue;
+    const current = winners.get(name);
+    if (!current || compareRepoCopies(item, current) < 0) {
+      winners.set(name, item);
+    }
+  }
+  const emitted = new Set<string>();
+  const result: FeedItem[] = [];
+  for (const item of items) {
+    const name = item.title.split('/').pop()?.trim().toLowerCase() ?? '';
+    if (!name) {
+      result.push(item);
+      continue;
+    }
+    if (emitted.has(name)) continue;
+    emitted.add(name);
+    result.push(winners.get(name) ?? item);
+  }
+  return result;
 }
 
 export function rankGitHubRepos(
