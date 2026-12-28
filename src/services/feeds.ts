@@ -633,18 +633,22 @@ export function buildGitHubSearchUrls(
           url(`topic:custom-rom+created:>${dateStr}+stars:>5+forks:>0`),
         ];
   }
-  let query: string;
-  if (mode === 'active') {
-    query =
-      category === 'android' || category === 'windows'
-        ? `topic:${category}+pushed:>${dateStr}+stars:>100+forks:>5+archived:false`
-        : `pushed:>${dateStr}+stars:>100+forks:>5+archived:false`;
-  } else {
-    query =
-      category === 'android' || category === 'windows'
-        ? `topic:${category}+created:>${dateStr}+stars:>20+forks:>2`
-        : `created:>${dateStr}+stars:>50+forks:>2`;
+  if (category === 'coding') {
+    // Coding tools: developer-tools / CLI / IDE topics (merged + deduped by
+    // fetchGitHubRepos), instead of an unfiltered popular-repos query.
+    const topics = ['developer-tools', 'cli', 'ide'];
+    return mode === 'active'
+      ? topics.map((topic) =>
+          url(`topic:${topic}+pushed:>${dateStr}+stars:>100+forks:>5+archived:false`)
+        )
+      : topics.map((topic) =>
+          url(`topic:${topic}+created:>${dateStr}+stars:>20+forks:>2`)
+        );
   }
+  const query =
+    mode === 'active'
+      ? `topic:${category}+pushed:>${dateStr}+stars:>100+forks:>5+archived:false`
+      : `topic:${category}+created:>${dateStr}+stars:>20+forks:>2`;
   return [url(query)];
 }
 

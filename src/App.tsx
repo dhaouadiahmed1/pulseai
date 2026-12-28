@@ -16,6 +16,7 @@ import {
   filterFeedItems,
 } from './services/feeds';
 import type {
+  AiNewsSourceFilter,
   FeedResult,
   GitHubCategory,
   GitHubMode,
@@ -62,6 +63,7 @@ export default function App() {
   const [githubCategory, setGitHubCategory] = useState<GitHubCategory>('android');
   const [githubMode, setGitHubMode] = useState<GitHubMode>('new');
   const [githubRange, setGitHubRange] = useState<GitHubTimeRange>('week');
+  const [aiSource, setAiSource] = useState<AiNewsSourceFilter>('all');
   const [searchByTab, setSearchByTab] = useState<Record<TabId, string>>({
     ai: '',
     social: '',
@@ -172,10 +174,30 @@ export default function App() {
   const isRefreshing =
     refreshingKey === currentKey || (loadingKey === currentKey && Boolean(currentFeed));
 
+  const aiSources = useMemo(() => {
+    if (activeTab !== 'ai' || !currentFeed) return [];
+    const order: Array<Exclude<AiNewsSourceFilter, 'all'>> = [
+      'techcrunch',
+      'verge',
+      'venturebeat',
+      'hackernews',
+    ];
+    return order
+      .filter((id) => currentFeed.items.some((item) => item.source === id))
+      .map((id) => ({
+        id,
+        label: currentFeed.items.find((item) => item.source === id)?.sourceLabel ?? id,
+      }));
+  }, [activeTab, currentFeed]);
+
   const filteredItems = useMemo(() => {
     if (!currentFeed) return [];
-    return filterFeedItems(currentFeed.items, searchQuery);
-  }, [currentFeed, searchQuery]);
+    const bySource =
+      activeTab === 'ai' && aiSource !== 'all'
+        ? currentFeed.items.filter((item) => item.source === aiSource)
+        : currentFeed.items;
+    return filterFeedItems(bySource, searchQuery);
+  }, [activeTab, aiSource, currentFeed, searchQuery]);
 
   const filteredMastodonPosts = useMemo(() => {
     if (activeTab !== 'social' || !currentFeed?.mastodonPosts) return [];
@@ -207,7 +229,7 @@ export default function App() {
     currentFeed !== null &&
     totalCount > 0 &&
     visibleCount === 0 &&
-    searchQuery.trim().length > 0;
+    (searchQuery.trim().length > 0 || (activeTab === 'ai' && aiSource !== 'all'));
 
   const showEmptyFeed =
     !isLoading &&
@@ -251,6 +273,9 @@ export default function App() {
             onGitHubModeChange={setGitHubMode}
             githubRange={githubRange}
             onGitHubRangeChange={setGitHubRange}
+            aiSource={aiSource}
+            onAiSourceChange={setAiSource}
+            aiSources={aiSources}
           />
 
           {isLoading && <SkeletonGrid count={9} />}
@@ -272,14 +297,19 @@ export default function App() {
               <SearchX className="h-8 w-8 text-[var(--muted)]" aria-hidden="true" />
               <h2 className="mt-3 text-base font-semibold text-[var(--text)]">No matching items</h2>
               <p className="mt-1.5 text-sm text-[var(--text-2)]">
-                No results match &ldquo;{searchQuery.trim()}&rdquo; in this feed.
+                {searchQuery.trim()
+                  ? <>No results match &ldquo;{searchQuery.trim()}&rdquo; in this feed.</>
+                  : 'No items from this source right now.'}
               </p>
               <button
                 type="button"
-                onClick={() => handleSearchChange('')}
+                onClick={() => {
+                  handleSearchChange('');
+                  setAiSource('all');
+                }}
                 className="mt-4 min-h-[40px] rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] px-4 text-xs font-semibold text-[var(--accent)] transition-colors hover:border-[var(--accent)]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
-                Clear search
+                Clear filters
               </button>
             </div>
           )}

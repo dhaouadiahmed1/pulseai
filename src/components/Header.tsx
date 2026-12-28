@@ -109,7 +109,7 @@ export function Header({
         <nav
           role="tablist"
           aria-label="PulseAI feeds"
-          className="grid h-11 grid-cols-4 gap-0.5 sm:flex sm:gap-6"
+          className="grid h-11 grid-cols-3 gap-0.5 sm:flex sm:gap-6"
           onKeyDown={(event) => {
             const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
             if (!keys.includes(event.key)) return;

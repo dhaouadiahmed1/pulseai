@@ -204,10 +204,11 @@ test('buildGitHubSearchUrl supports New and Active modes for Android, Windows an
     buildGitHubSearchUrl('windows', 'week', 'active', now),
     'https://api.github.com/search/repositories?q=topic:windows+pushed:>2026-12-13+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30'
   );
-  assert.equal(
-    buildGitHubSearchUrl('coding', 'month', 'new', now),
-    'https://api.github.com/search/repositories?q=created:>2026-11-20+stars:>50+forks:>2&sort=stars&order=desc&per_page=30'
-  );
+  assert.deepEqual(buildGitHubSearchUrls('coding', 'month', 'new', now), [
+    'https://api.github.com/search/repositories?q=topic:developer-tools+created:>2026-11-20+stars:>20+forks:>2&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:cli+created:>2026-11-20+stars:>20+forks:>2&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:ide+created:>2026-11-20+stars:>20+forks:>2&sort=stars&order=desc&per_page=30',
+  ]);
   assert.equal(
     buildGitHubSearchUrl('android', 'week', 'active', now),
     'https://api.github.com/search/repositories?q=topic:android+pushed:>2026-12-13+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30'
@@ -220,10 +221,11 @@ test('buildGitHubSearchUrl supports New and Active modes for Android, Windows an
     'https://api.github.com/search/repositories?q=topic:operating-system+pushed:>2026-12-13+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30',
     'https://api.github.com/search/repositories?q=topic:custom-rom+pushed:>2026-12-13+stars:>50+forks:>2+archived:false&sort=stars&order=desc&per_page=30',
   ]);
-  assert.equal(
-    buildGitHubSearchUrl('coding', 'day', 'active', now),
-    'https://api.github.com/search/repositories?q=pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30'
-  );
+  assert.deepEqual(buildGitHubSearchUrls('coding', 'day', 'active', now), [
+    'https://api.github.com/search/repositories?q=topic:developer-tools+pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:cli+pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30',
+    'https://api.github.com/search/repositories?q=topic:ide+pushed:>2026-12-19+stars:>100+forks:>5+archived:false&sort=stars&order=desc&per_page=30',
+  ]);
 
   const repos = parseGitHubRepos(
     {

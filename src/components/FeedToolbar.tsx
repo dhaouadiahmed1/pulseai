@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react';
-import type { GitHubCategory, GitHubMode, GitHubTimeRange, TabId } from '../types';
+import type { AiNewsSourceFilter, GitHubCategory, GitHubMode, GitHubTimeRange, TabId } from '../types';
 
 interface FeedToolbarProps {
   activeTab: TabId;
@@ -14,6 +14,9 @@ interface FeedToolbarProps {
   onGitHubModeChange: (mode: GitHubMode) => void;
   githubRange: GitHubTimeRange;
   onGitHubRangeChange: (range: GitHubTimeRange) => void;
+  aiSource: AiNewsSourceFilter;
+  onAiSourceChange: (source: AiNewsSourceFilter) => void;
+  aiSources: ReadonlyArray<{ id: Exclude<AiNewsSourceFilter, 'all'>; label: string }>;
 }
 
 const GITHUB_CATEGORIES: ReadonlyArray<{ id: GitHubCategory; label: string }> = [
@@ -53,6 +56,9 @@ export function FeedToolbar({
   onGitHubModeChange,
   githubRange,
   onGitHubRangeChange,
+  aiSource,
+  onAiSourceChange,
+  aiSources,
 }: FeedToolbarProps) {
   const showCount = !isLoading && totalCount > 0;
 
@@ -86,12 +92,35 @@ export function FeedToolbar({
 
         {showCount && (
           <p className="font-mono text-[11px] sm:text-xs tabular-nums text-[var(--text-2)] whitespace-nowrap shrink-0">
-            {searchQuery.trim()
+            {searchQuery.trim() || (activeTab === 'ai' && aiSource !== 'all')
               ? `${visibleCount}/${totalCount}`
               : `${totalCount} items`}
           </p>
         )}
       </div>
+
+      {activeTab === 'ai' && aiSources.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="AI news source">
+          {[{ id: 'all' as const, label: 'All' }, ...aiSources].map(({ id, label }) => {
+            const selected = aiSource === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onAiSourceChange(id)}
+                className={`min-h-[40px] rounded-xl border px-3 sm:px-4 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  selected
+                    ? 'border-[var(--accent)]/60 bg-[var(--accent)]/14 text-[var(--accent)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] hover:border-[var(--border-hover)] hover:text-[var(--text)]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {activeTab === 'github' && (
         <div className="space-y-2.5">
