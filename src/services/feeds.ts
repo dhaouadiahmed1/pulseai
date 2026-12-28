@@ -384,6 +384,17 @@ export function parseGitHubRepos(
     const starCount = typeof repo.stargazers_count === 'number' ? repo.stargazers_count : 0;
     const forkCount = typeof repo.forks_count === 'number' ? repo.forks_count : 0;
     if (mode === 'new' && forkCount === 0 && starCount > 100) continue;
+    // Theme filter (AHMED approved 28 Dec 2026): jailbreak/unrestricted AI
+    // repos out of every GitHub category. Checked here on the full
+    // description/topics, before truncation to display length.
+    if (
+      isFilteredTheme({
+        title: fullName,
+        description: repo.description ?? '',
+        topics: repoTopics,
+      })
+    )
+      continue;
     const timestamp =
       mode === 'active'
         ? repo.pushed_at || repo.updated_at || repo.created_at
@@ -435,6 +446,43 @@ export function capReposPerOwner(
   });
 }
 
+// Theme filter keywords (precise phrases only, so legit tools mentioning
+// e.g. "bypass" for networking/caching are not caught). Matching is
+// case-insensitive and treats "-" / "_" as spaces, so the topic
+// "unrestricted-ai" and the name "Unrestricted_AI" both match.
+export const FILTERED_THEME_KEYWORDS = [
+  'jailbreak',
+  'unrestricted ai',
+  'uncensored',
+  'bypass restrictions',
+  'no restrictions',
+  'abliterated',
+] as const;
+
+export function isFilteredTheme(
+  item: Pick<FeedItem, 'title' | 'description' | 'topics'>
+): boolean {
+  const haystack = [item.title, item.description, ...(item.topics ?? [])]
+    .join(' ')
+    .toLowerCase()
+    .replace(/[-_]+/g, ' ');
+  return FILTERED_THEME_KEYWORDS.some((keyword) => haystack.includes(keyword));
+}
+
+// Copies of the same repo under different accounts (e.g. blood-lang
+// clones) collapse to the highest-ranked one: dedupe by repo name only,
+// owner stripped, case-insensitive. Input must already be ranked.
+export function dedupeReposByName(items: FeedItem[]): FeedItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const name = item.title.split('/').pop()?.trim().toLowerCase() ?? '';
+    if (!name) return true;
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+}
+
 export function rankGitHubRepos(
   items: FeedItem[],
   mode: GitHubMode = 'new',
@@ -449,7 +497,12 @@ export function rankGitHubRepos(
     // bury established, actively maintained projects under new ones.
     return (b.stars ?? 0) - (a.stars ?? 0);
   });
-  return capReposPerOwner(sorted);
+  // Order: rank -> theme filter -> name dedupe -> per-owner cap, so each
+  // step keeps the highest-ranked survivors and the cap fills from
+  // next-ranked repos of other owners.
+  return capReposPerOwner(
+    dedupeReposByName(sorted.filter((item) => !isFilteredTheme(item)))
+  );
 }
 
 export function combineAiNews(itemLists: FeedItem[][]): FeedItem[] {

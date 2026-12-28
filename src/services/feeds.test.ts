@@ -13,6 +13,8 @@ import {
   parseMastodonStatuses,
   parseMastodonTags,
   capReposPerOwner,
+  dedupeReposByName,
+  isFilteredTheme,
   parseRss2Json,
   parseRssXml,
   rankGitHubRepos,
@@ -398,4 +400,76 @@ test('rankGitHubRepos active mode keeps raw stars but still caps per owner', () 
     ['big/a', 'big/b', 'small/d']
   );
   assert.equal(capReposPerOwner(items).length, 3);
+});
+
+test('isFilteredTheme matches jailbreak/unrestricted theme in name, description, topics', () => {
+  const base = ghRepo('dev', 'tool', 10, 1);
+  assert.equal(isFilteredTheme({ ...base, title: 'dev/llm-jailbreak' }), true);
+  assert.equal(isFilteredTheme({ ...base, title: 'dev/Unrestricted_AI' }), true);
+  assert.equal(
+    isFilteredTheme({ ...base, description: 'An uncensored chat model' }),
+    true
+  );
+  assert.equal(
+    isFilteredTheme({ ...base, description: 'Bypass restrictions on any LLM' }),
+    true
+  );
+  assert.equal(
+    isFilteredTheme({ ...base, description: 'Chat with no restrictions' }),
+    true
+  );
+  assert.equal(isFilteredTheme({ ...base, topics: ['abliterated'] }), true);
+  assert.equal(isFilteredTheme({ ...base, topics: ['unrestricted-ai'] }), true);
+  // Precise phrases only: legit uses of "bypass" / "unrestricted" survive.
+  assert.equal(
+    isFilteredTheme({ ...base, description: 'Bypass cache for faster builds' }),
+    false
+  );
+  assert.equal(
+    isFilteredTheme({ ...base, description: 'Unrestricted access to your files' }),
+    false
+  );
+  assert.equal(isFilteredTheme(base), false);
+});
+
+test('rankGitHubRepos drops filtered-theme repos in both modes', () => {
+  const items = [
+    { ...ghRepo('a', 'jailbreak-tool', 5000, 1) },
+    { ...ghRepo('b', 'clean-tool', 100, 1) },
+    { ...ghRepo('c', 'chat', 4000, 1), description: 'uncensored llm' },
+  ];
+  assert.deepEqual(
+    rankGitHubRepos(items, 'new', NOW).map((i) => i.title),
+    ['b/clean-tool']
+  );
+  assert.deepEqual(
+    rankGitHubRepos(items, 'active', NOW).map((i) => i.title),
+    ['b/clean-tool']
+  );
+});
+
+test('dedupeReposByName keeps highest-ranked copy across owners, case-insensitive', () => {
+  const items = [
+    ghRepo('blood-lang', 'blood-lang', 1100, 2),
+    ghRepo('clone1', 'Blood-Lang', 900, 2),
+    ghRepo('clone2', 'blood-lang', 800, 2),
+    ghRepo('other', 'real-tool', 100, 2),
+  ];
+  assert.deepEqual(
+    dedupeReposByName(items).map((i) => i.title),
+    ['blood-lang/blood-lang', 'other/real-tool']
+  );
+});
+
+test('rankGitHubRepos collapses same-name copies before the per-owner cap', () => {
+  const items = [
+    ghRepo('blood-lang', 'blood-lang', 1100, 2),
+    ghRepo('clone1', 'blood-lang', 1000, 2),
+    ghRepo('clone2', 'blood-lang', 900, 2),
+    ghRepo('real-dev', 'hot', 600, 1),
+  ];
+  assert.deepEqual(
+    rankGitHubRepos(items, 'new', NOW).map((i) => i.title),
+    ['real-dev/hot', 'blood-lang/blood-lang']
+  );
 });
