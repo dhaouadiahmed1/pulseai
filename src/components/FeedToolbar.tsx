@@ -1,4 +1,5 @@
-import { Search, X } from 'lucide-react';
+import { ChevronDown, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { AiNewsSourceFilter, GitHubCategory, GitHubMode, GitHubTimeRange, TabId } from '../types';
 
 interface FeedToolbarProps {
@@ -34,8 +35,8 @@ const GITHUB_MODES: ReadonlyArray<{ id: GitHubMode; label: string }> = [
 
 const GITHUB_RANGES: ReadonlyArray<{ id: GitHubTimeRange; label: string }> = [
   { id: 'day', label: 'Today' },
-  { id: 'week', label: 'Week' },
-  { id: 'month', label: 'Month' },
+  { id: 'week', label: 'This Week' },
+  { id: 'month', label: 'This Month' },
 ];
 
 const PLACEHOLDERS: Record<TabId, string> = {
@@ -130,10 +131,10 @@ export function FeedToolbar({
       )}
 
       {activeTab === 'github' && (
-        <div className="space-y-2">
-          {/* Categories: one horizontally swipeable row on mobile */}
+        <div className="flex items-center gap-2">
+          {/* Categories: one horizontally swipeable row */}
           <div
-            className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0"
+            className="no-scrollbar -mx-4 flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0"
             role="group"
             aria-label="Repository category"
           >
@@ -157,71 +158,131 @@ export function FeedToolbar({
             })}
           </div>
 
-          {/* Mode + period + explanation: one compact line */}
-          <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            <div
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
-              role="group"
-              aria-label="Repository activity mode"
-            >
-              {GITHUB_MODES.map(({ id, label }) => {
-                const selected = githubMode === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => onGitHubModeChange(id)}
-                    className={`min-h-[32px] rounded-lg px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                      selected
-                        ? 'bg-[var(--surface-2)] text-[var(--accent)]'
-                        : 'text-[var(--text-2)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+          <GitHubModeRangeMenu
+            githubMode={githubMode}
+            onGitHubModeChange={onGitHubModeChange}
+            githubRange={githubRange}
+            onGitHubRangeChange={onGitHubRangeChange}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
-            <div
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
-              role="group"
-              aria-label="Time range"
-            >
-              {GITHUB_RANGES.map(({ id, label }) => {
-                const selected = githubRange === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => onGitHubRangeChange(id)}
-                    className={`min-h-[32px] rounded-lg px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                      selected
-                        ? 'bg-[var(--surface-2)] text-[var(--text)]'
-                        : 'text-[var(--text-2)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+/**
+ * Compact "New · This Week" dropdown replacing the mode + period pill
+ * groups. Stays open while choosing (so both can change in one visit);
+ * closes on outside click, Escape, or the button. Explanation lives in
+ * the menu footer and the button title.
+ */
+function GitHubModeRangeMenu({
+  githubMode,
+  onGitHubModeChange,
+  githubRange,
+  onGitHubRangeChange,
+}: {
+  githubMode: GitHubMode;
+  onGitHubModeChange: (mode: GitHubMode) => void;
+  githubRange: GitHubTimeRange;
+  onGitHubRangeChange: (range: GitHubTimeRange) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
-            <p
-              className="min-w-0 truncate text-[11px] text-[var(--text-2)]"
-              title={
-                githubMode === 'new'
-                  ? 'New projects created in the selected period, ranked by star velocity (stars per day).'
-                  : 'Established projects (100+ stars, not archived) with recent pushes, ranked by total stars.'
-              }
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const modeLabel = GITHUB_MODES.find((m) => m.id === githubMode)?.label ?? 'New';
+  const rangeLabel = GITHUB_RANGES.find((r) => r.id === githubRange)?.label ?? 'This Week';
+  const explanation =
+    githubMode === 'new'
+      ? 'New projects created in the selected period, ranked by star velocity (stars per day).'
+      : 'Established projects (100+ stars, not archived) with recent pushes, ranked by total stars.';
+
+  const optionClass = (selected: boolean) =>
+    `flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+      selected
+        ? 'bg-[var(--accent)]/14 text-[var(--accent)]'
+        : 'text-[var(--text)] hover:bg-[var(--surface-hover)]'
+    }`;
+
+  return (
+    <div ref={rootRef} className="relative shrink-0">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={explanation}
+        onClick={() => setOpen((value) => !value)}
+        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold whitespace-nowrap text-[var(--text)] transition-colors hover:border-[var(--border-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      >
+        {modeLabel} · {rangeLabel}
+        <ChevronDown
+          className={`h-3.5 w-3.5 text-[var(--text-2)] transition-transform ${open ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="Repository mode and time range"
+          className="absolute right-0 top-[calc(100%+6px)] z-40 w-60 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl shadow-black/25"
+        >
+          <p className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+            Mode
+          </p>
+          {GITHUB_MODES.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={githubMode === id}
+              onClick={() => onGitHubModeChange(id)}
+              className={optionClass(githubMode === id)}
             >
-              {githubMode === 'new'
-                ? 'New in period · by star velocity'
-                : 'Established · recent pushes · by stars'}
-            </p>
-          </div>
+              {label}
+              {githubMode === id && <span aria-hidden="true">✓</span>}
+            </button>
+          ))}
+          <p className="px-3 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+            Period
+          </p>
+          {GITHUB_RANGES.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={githubRange === id}
+              onClick={() => onGitHubRangeChange(id)}
+              className={optionClass(githubRange === id)}
+            >
+              {label}
+              {githubRange === id && <span aria-hidden="true">✓</span>}
+            </button>
+          ))}
+          <p className="border-t border-[var(--border)]/70 px-3 pb-1.5 pt-2.5 text-[12px] leading-snug text-[var(--text-2)]">
+            {explanation}
+          </p>
         </div>
       )}
     </div>

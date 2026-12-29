@@ -109,59 +109,100 @@ export function Header({
           </div>
         </div>
 
-        {/* Sticky Tab Bar */}
-        <nav
-          role="tablist"
-          aria-label="PulseAI feeds"
-          className="grid h-11 grid-cols-3 gap-0.5 sm:flex sm:gap-6"
-          onKeyDown={(event) => {
-            const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
-            if (!keys.includes(event.key)) return;
-            event.preventDefault();
-            const currentIndex = TABS.findIndex(({ id }) => id === activeTab);
-            let nextIndex = currentIndex;
-            if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % TABS.length;
-            if (event.key === 'ArrowLeft')
-              nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
-            if (event.key === 'Home') nextIndex = 0;
-            if (event.key === 'End') nextIndex = TABS.length - 1;
-            const nextTab = TABS[nextIndex];
-            onSelectTab(nextTab.id);
-            document.getElementById(`tab-${nextTab.id}`)?.focus();
-          }}
-        >
-          {TABS.map(({ id, label, shortLabel, Icon }) => {
-            const isActive = activeTab === id;
-            return (
-              <button
-                key={id}
-                role="tab"
-                type="button"
-                id={`tab-${id}`}
-                aria-selected={isActive}
-                aria-controls={`panel-${id}`}
-                tabIndex={isActive ? 0 : -1}
-                onClick={() => onSelectTab(id)}
-                className={`relative flex h-full items-center justify-center gap-1 px-1 text-[12px] sm:gap-1.5 sm:px-2 sm:text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors sm:justify-start sm:px-1 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
-                  isActive
-                    ? 'text-[var(--accent)]'
-                    : 'text-[var(--text-2)] hover:text-[var(--text)]'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="sm:hidden">{shortLabel}</span>
-                <span className="hidden sm:inline">{label}</span>
-                {isActive && (
-                  <span
-                    className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full bg-[var(--accent)] sm:left-0 sm:right-0"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Header tabs: desktop only; mobile uses the bottom tab bar */}
+        <TabList activeTab={activeTab} onSelectTab={onSelectTab} variant="header" />
       </div>
     </header>
+  );
+}
+
+function TabList({
+  activeTab,
+  onSelectTab,
+  variant,
+}: {
+  activeTab: TabId;
+  onSelectTab: (tab: TabId) => void;
+  variant: 'header' | 'bottom';
+}) {
+  const idPrefix = variant === 'header' ? 'tab' : 'tab-bottom';
+  return (
+    <nav
+      role="tablist"
+      aria-label="PulseAI feeds"
+      className={
+        variant === 'header'
+          ? 'hidden h-11 md:flex md:gap-6'
+          : 'grid grid-cols-3'
+      }
+      onKeyDown={(event) => {
+        const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+        if (!keys.includes(event.key)) return;
+        event.preventDefault();
+        const currentIndex = TABS.findIndex(({ id }) => id === activeTab);
+        let nextIndex = currentIndex;
+        if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % TABS.length;
+        if (event.key === 'ArrowLeft')
+          nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+        if (event.key === 'Home') nextIndex = 0;
+        if (event.key === 'End') nextIndex = TABS.length - 1;
+        const nextTab = TABS[nextIndex];
+        onSelectTab(nextTab.id);
+        document.getElementById(`${idPrefix}-${nextTab.id}`)?.focus();
+      }}
+    >
+      {TABS.map(({ id, label, shortLabel, Icon }) => {
+        const isActive = activeTab === id;
+        return (
+          <button
+            key={id}
+            role="tab"
+            type="button"
+            id={`${idPrefix}-${id}`}
+            aria-selected={isActive}
+            aria-controls={`panel-${id}`}
+            tabIndex={isActive ? 0 : -1}
+            onClick={() => onSelectTab(id)}
+            className={
+              variant === 'header'
+                ? `relative flex h-full items-center justify-center gap-1.5 px-1 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
+                    isActive ? 'text-[var(--accent)]' : 'text-[var(--text-2)] hover:text-[var(--text)]'
+                  }`
+                : `relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
+                    isActive ? 'text-[var(--accent)]' : 'text-[var(--text-2)] hover:text-[var(--text)]'
+                  }`
+            }
+          >
+            <Icon className={variant === 'header' ? 'h-4 w-4 shrink-0' : 'h-5 w-5 shrink-0'} aria-hidden="true" />
+            <span>{variant === 'header' ? label : shortLabel}</span>
+            {isActive && (
+              <span
+                className={
+                  variant === 'header'
+                    ? 'absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[var(--accent)]'
+                    : 'absolute left-6 right-6 top-0 h-[2px] rounded-full bg-[var(--accent)]'
+                }
+                aria-hidden="true"
+              />
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Mobile bottom tab bar: thumb reach, safe-area aware. Desktop keeps header tabs. */
+export function BottomTabBar({
+  activeTab,
+  onSelectTab,
+}: {
+  activeTab: TabId;
+  onSelectTab: (tab: TabId) => void;
+}) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--canvas)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
+      <TabList activeTab={activeTab} onSelectTab={onSelectTab} variant="bottom" />
+    </div>
   );
 }

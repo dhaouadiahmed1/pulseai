@@ -2,6 +2,7 @@ import { ChevronDown, Flame } from 'lucide-react';
 import { useState } from 'react';
 import type { FeedItem } from '../types';
 import { formatCompactNumber, formatRelativeTime } from '../utils/format';
+import { SOURCE_STYLES } from '../utils/colors';
 
 interface TodaysTop5Props {
   items: FeedItem[];
@@ -63,12 +64,17 @@ export function TodaysTop5({ items, nowMs }: TodaysTop5Props) {
                     <span title={item.title} className="block truncate text-sm font-semibold leading-snug text-[var(--text)] group-hover:text-[var(--accent)]">
                       {item.title}
                     </span>
-                    <span className="mt-0.5 block truncate text-xs leading-snug text-[var(--text-2)]">
+                    <span className="mt-0.5 block truncate text-[13px] leading-snug text-[var(--text-soft)]">
                       {summaryLine(item)}
                     </span>
-                    <span className="mt-0.5 block font-mono text-[11px] tabular-nums text-[var(--muted)]">
-                      {item.sourceLabel}
-                      {age ? ` · ${age}` : ''}
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px] tabular-nums text-[var(--text-2)]">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: SOURCE_STYLES[item.source].dotColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-semibold">{item.sourceLabel}</span>
+                      {age ? <span>· {age}</span> : null}
                     </span>
                   </span>
                 </a>

@@ -17,13 +17,13 @@
 :root, :root[data-theme="dark"] {
   --canvas: #0B0F14; --surface: #121821; --surface-hover: #171F2B; --surface-2: #1A2330;
   --border: #1E2836; --border-hover: #2C3A4E; --accent: #2DD4BF; --on-accent: #0B0F14;
-  --text: #EDF2F7; --text-2: #94A3B8; --muted: #64748B; --text-soft: #CBD5E1; --indigo: #A5B4FC;
+  --text: #EDF2F7; --text-2: #A9BACB; --muted: #8698AB; --text-soft: #D7E1EB; --indigo: #A5B4FC;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
   --canvas: #F2F6F8; --surface: #FFFFFF; --surface-hover: #EAF1F4; --surface-2: #E3EDF1;
   --border: #D3DEE5; --border-hover: #AFC4D0; --accent: #0B8577; --on-accent: #FFFFFF;
-  --text: #10202B; --text-2: #4D626E; --muted: #71858F; --text-soft: #2E4350; --indigo: #4F46E5;
+  --text: #10202B; --text-2: #3E5462; --muted: #5A707D; --text-soft: #223946; --indigo: #4F46E5;
   color-scheme: light;
 }
 

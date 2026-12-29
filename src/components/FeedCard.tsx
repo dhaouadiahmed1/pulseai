@@ -23,6 +23,8 @@ interface FeedCardProps {
   showInstallGuide?: boolean;
   /** HN discussion URL when this story is also on Hacker News. */
   hnDiscussionUrl?: string;
+  /** hero = large lead story; compact = slim row (default). */
+  variant?: 'hero' | 'compact';
 }
 
 function AvatarThumb({ src, label }: { src?: string; label?: string }) {
@@ -54,25 +56,73 @@ function AvatarThumb({ src, label }: { src?: string; label?: string }) {
   );
 }
 
-function CoverImage({ src, alt }: { src?: string; alt: string }) {
+/**
+ * Story image at a consistent ratio (hero 16:9, row thumb 4:3) with a
+ * placeholder of the same size when the story has no image or it fails,
+ * so rows never shift or show empty boxes.
+ */
+function StoryImage({
+  src,
+  alt,
+  sourceLabel,
+  dotColor,
+  variant,
+}: {
+  src?: string;
+  alt: string;
+  sourceLabel: string;
+  dotColor: string;
+  variant: 'hero' | 'compact';
+}) {
   const [failed, setFailed] = useState(false);
-  if (!src || failed) return null;
+  const frame =
+    variant === 'hero'
+      ? 'aspect-video w-full rounded-xl'
+      : 'aspect-[4/3] w-[76px] shrink-0 rounded-lg sm:w-20';
+
+  if (!src || failed) {
+    return (
+      <span
+        className={`${frame} flex items-center justify-center border border-[var(--border)] bg-gradient-to-br from-[var(--surface-2)] to-[var(--surface)]`}
+        aria-hidden="true"
+      >
+        <span className="flex flex-col items-center gap-1">
+          <span
+            className="h-2 w-2 rounded-full"
+            style={{ backgroundColor: dotColor }}
+          />
+          <span
+            className={`font-bold text-[var(--text-2)] ${variant === 'hero' ? 'text-3xl' : 'text-lg'}`}
+          >
+            {(sourceLabel?.[0] ?? 'P').toUpperCase()}
+          </span>
+        </span>
+      </span>
+    );
+  }
 
   return (
-    <div className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-2)]">
+    <span className={`${frame} block overflow-hidden border border-[var(--border)] bg-[var(--surface-2)]`}>
       <img
         src={src}
         alt={alt}
         loading="lazy"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
-        className="h-36 w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
       />
-    </div>
+    </span>
   );
 }
 
-export function FeedCard({ item, index, nowMs, showInstallGuide = false, hnDiscussionUrl }: FeedCardProps) {
+export function FeedCard({
+  item,
+  index,
+  nowMs,
+  showInstallGuide = false,
+  hnDiscussionUrl,
+  variant = 'compact',
+}: FeedCardProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [guide, setGuide] = useState<InstallGuide | null>(null);
   const [guideLoading, setGuideLoading] = useState(false);
@@ -94,298 +144,351 @@ export function FeedCard({ item, index, nowMs, showInstallGuide = false, hnDiscu
   const isDevTo = item.source === 'devto';
   const isMastodon = item.source === 'mastodon';
   const isYouTube = item.source === 'youtube';
+  const isHero = variant === 'hero' && !isGitHub;
   // Cap stagger delay so cards below the fold never wait noticeably
   const delayMs = Math.min(index, 8) * 28;
 
+  // Source dot + source + age on ONE line. Source color lives on the dot
+  // only; accent is reserved for active/tappable elements.
+  const metaLine = (
+    <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] leading-5 text-[var(--text-2)]">
+      <span
+        className="h-2 w-2 shrink-0 rounded-full"
+        style={{ backgroundColor: sourceStyle.dotColor }}
+        aria-hidden="true"
+      />
+      <span className="shrink-0 font-semibold">{item.sourceLabel}</span>
+      {item.subLabel && (
+        <span className="min-w-0 truncate">· {item.subLabel}</span>
+      )}
+      {relativeTime && (
+        <span className="shrink-0 tabular-nums">· {relativeTime}</span>
+      )}
+    </div>
+  );
+
+  const title = isGitHub ? (
+    <h3
+      title={item.title}
+      className="mt-1.5 line-clamp-2 break-words text-[15px] leading-[1.35] tracking-tight text-[var(--text)] transition-colors group-hover:text-[var(--accent)]"
+    >
+      {item.title.includes('/') ? (
+        <>
+          <span className="font-normal text-[var(--text-2)]">
+            {item.title.split('/')[0]}/
+          </span>
+          <span className="font-semibold">
+            {item.title.slice(item.title.indexOf('/') + 1)}
+          </span>
+        </>
+      ) : (
+        <span className="font-semibold">{item.title}</span>
+      )}
+    </h3>
+  ) : isMastodon ? (
+    <h3 className="mt-1.5 truncate text-[15px] font-semibold leading-snug text-[var(--text)] transition-colors group-hover:text-[var(--accent)]">
+      {item.title}
+    </h3>
+  ) : (
+    <h3
+      className={`mt-1.5 font-semibold text-[var(--text)] [text-wrap:balance] transition-colors group-hover:text-[var(--accent)] ${
+        isHero
+          ? 'line-clamp-3 text-[19px] leading-[1.3] sm:text-[21px]'
+          : 'line-clamp-2 text-[15.5px] leading-[1.38]'
+      }`}
+    >
+      {item.title}
+    </h3>
+  );
+
+  const summary = item.description && (
+    <p
+      className={`mt-1 line-clamp-2 break-words text-[14px] leading-[1.5] text-[var(--text-soft)] ${
+        isHero ? 'sm:text-[15px]' : ''
+      }`}
+    >
+      {item.description}
+    </p>
+  );
+
+  const topics =
+    (isGitHub || isDevTo) && item.topics && item.topics.length > 0 ? (
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {item.topics.slice(0, 4).map((topic) => (
+          <span
+            key={topic}
+            className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-soft)]"
+          >
+            {isDevTo ? `#${topic}` : topic}
+          </span>
+        ))}
+      </div>
+    ) : null;
+
+  // Stats inline, no divider, no domain footer (source already shown).
+  const stats = (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-[12.5px] tabular-nums text-[var(--text-2)]">
+      {isGitHub ? (
+        <>
+          <span className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
+            <Star className="h-3.5 w-3.5" aria-hidden="true" />
+            {formatCompactNumber(item.stars ?? 0)}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <GitFork className="h-3.5 w-3.5" aria-hidden="true" />
+            {formatCompactNumber(item.forks ?? 0)}
+          </span>
+          {item.language && (
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: getLanguageColor(item.language) }}
+                aria-hidden="true"
+              />
+              {item.language}
+            </span>
+          )}
+        </>
+      ) : isMastodon ? (
+        <>
+          <span className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
+            <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+            {formatCompactNumber(item.points ?? 0)}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Repeat2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {formatCompactNumber(item.reblogs ?? 0)}
+          </span>
+        </>
+      ) : (
+        <>
+          {typeof item.points === 'number' && (
+            <span className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
+              {isDevTo ? (
+                <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {formatCompactNumber(item.points)}
+              {isYouTube && item.points > 0 ? ' views' : ''}
+            </span>
+          )}
+          {typeof item.comments === 'number' && (
+            <span className="inline-flex items-center gap-1">
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              {formatCompactNumber(item.comments)}
+            </span>
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  const hnBadge = hnDiscussionUrl && (
+    <span
+      role="button"
+      tabIndex={0}
+      aria-label={`Also discussed on Hacker News: ${item.title}`}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        window.open(hnDiscussionUrl, '_blank', 'noopener,noreferrer');
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          window.open(hnDiscussionUrl, '_blank', 'noopener,noreferrer');
+        }
+      }}
+      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-1.5 text-[12px] font-semibold text-[var(--accent)]"
+    >
+      <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+      Also discussed on Hacker News
+    </span>
+  );
+
+  const actionButtonClass =
+    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--accent)]';
+
+  const githubActions = isGitHub && (
+    <>
+      <span
+        role="button"
+        tabIndex={0}
+        aria-label={`Watch videos about ${item.title} on YouTube`}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          window.open(
+            `https://www.youtube.com/results?search_query=${encodeURIComponent(item.title)}`,
+            '_blank',
+            'noopener,noreferrer'
+          );
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            window.open(
+              `https://www.youtube.com/results?search_query=${encodeURIComponent(item.title)}`,
+              '_blank',
+              'noopener,noreferrer'
+            );
+          }
+        }}
+        className={actionButtonClass}
+      >
+        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+        Videos
+      </span>
+      {showInstallGuide && (
+        <span
+          role="button"
+          tabIndex={0}
+          aria-expanded={guideOpen}
+          onClick={toggleGuide}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') toggleGuide(e as unknown as React.MouseEvent);
+          }}
+          className={actionButtonClass}
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          How to install
+          <ChevronDown
+            className={`h-3.5 w-3.5 transition-transform ${guideOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </span>
+      )}
+    </>
+  );
+
+  const guidePanel = showInstallGuide && isGitHub && guideOpen && (
+    <div
+      className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[13px] leading-[1.55] text-[var(--text-soft)]"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      {guideLoading && <p>Loading install guide…</p>}
+      {guide && (
+        <>
+          {guide.excerpt ? (
+            <p className="whitespace-pre-wrap break-words">{guide.excerpt}</p>
+          ) : (
+            <ol className="list-decimal space-y-1 pl-4">
+              {guide.fallbackSteps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          )}
+          <p className="mt-2 flex flex-wrap gap-x-3">
+            <a
+              href={guide.releasesUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[var(--accent)] underline"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Downloads (Releases)
+            </a>
+            <a
+              href={guide.readmeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[var(--accent)] underline"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Full guide on GitHub
+            </a>
+          </p>
+        </>
+      )}
+    </div>
+  );
+
+  const cardClass =
+    'animate-card-in group rounded-2xl border border-[var(--border)] bg-[var(--surface)] transition-colors duration-150 hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
+
+  if (isHero) {
+    return (
+      <a
+        href={item.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        style={{ animationDelay: `${delayMs}ms` }}
+        className={`${cardClass} flex h-full flex-col p-3 sm:p-4 md:col-span-2`}
+      >
+        <StoryImage
+          src={item.coverImage}
+          alt={item.title}
+          sourceLabel={item.sourceLabel}
+          dotColor={sourceStyle.dotColor}
+          variant="hero"
+        />
+        <div className="mt-3">
+          {metaLine}
+          {title}
+          {summary}
+          {topics}
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            {stats}
+            {hnBadge}
+            <ExternalLink
+              className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-colors group-hover:text-[var(--accent)]"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+      </a>
+    );
+  }
+
+  // Compact row: text left, small thumbnail right (GitHub: owner avatar).
   return (
     <a
       href={item.url}
       target="_blank"
       rel="noopener noreferrer"
       style={{ animationDelay: `${delayMs}ms` }}
-      className="animate-card-in group flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 transition-colors duration-150 hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      className={`${cardClass} flex h-full gap-3 p-3 sm:p-4`}
     >
-      <div>
-        {/* Optional cover image (DEV.to, YouTube, RSS thumbnails) */}
-        {item.coverImage && (
-          <CoverImage src={item.coverImage} alt={item.title} />
-        )}
-
-        {/* Source Row */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-4 whitespace-nowrap shrink-0 ${sourceStyle.badgeBg} ${sourceStyle.badgeText} ${sourceStyle.badgeBorder}`}
-            >
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{ backgroundColor: sourceStyle.dotColor }}
-                aria-hidden="true"
-              />
-              {item.sourceLabel}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {metaLine}
+        {isMastodon ? (
+          <div className="flex items-center gap-2">
+            <span className="mt-1.5 shrink-0">
+              <AvatarThumb src={item.ownerAvatar} label={item.ownerLogin || item.title} />
             </span>
-            {item.subLabel && (
-              <span className="truncate text-[11px] text-[var(--text-2)]">
-                {item.subLabel}
-              </span>
-            )}
-          </div>
-          {relativeTime && (
-            <span className="font-mono text-[11px] tabular-nums text-[var(--text-2)] whitespace-nowrap shrink-0">
-              {relativeTime}
-            </span>
-          )}
-        </div>
-
-        {/* Title / Author Row */}
-        {isGitHub ? (
-          <div className="mt-3 flex items-start gap-2.5">
-            <AvatarThumb src={item.ownerAvatar} label={item.ownerLogin} />
-            <h3
-              title={item.title}
-              className="min-w-0 line-clamp-2 break-words text-[15px] leading-[1.35] tracking-tight text-[var(--text)] transition-colors group-hover:text-[var(--accent)]"
-            >
-              {item.title.includes('/') ? (
-                <>
-                  <span className="font-normal text-[var(--text-2)]">
-                    {item.title.split('/')[0]}/
-                  </span>
-                  <span className="font-semibold">
-                    {item.title.slice(item.title.indexOf('/') + 1)}
-                  </span>
-                </>
-              ) : (
-                <span className="font-semibold">{item.title}</span>
-              )}
-            </h3>
-          </div>
-        ) : isMastodon ? (
-          <div className="mt-3 flex items-center gap-2.5">
-            <AvatarThumb src={item.ownerAvatar} label={item.ownerLogin || item.title} />
-            <h3 className="min-w-0 truncate text-[15px] font-semibold leading-snug text-[var(--text)] transition-colors group-hover:text-[var(--accent)]">
-              {item.title}
-            </h3>
+            <span className="min-w-0 flex-1">{title}</span>
           </div>
         ) : (
-          <h3 className="mt-3 text-[16px] font-semibold leading-[1.38] tracking-[0.005em] text-[var(--text)] [text-wrap:balance] transition-colors group-hover:text-[var(--accent)]">
-            {item.title}
-          </h3>
+          title
         )}
-
-        {/* Description / Post Content */}
-        {item.description && (
-          <p
-            className={`mt-2 break-words text-[13.5px] leading-[1.55] text-[var(--text-2)] ${
-              isMastodon ? 'line-clamp-4' : 'line-clamp-3'
-            }`}
-          >
-            {item.description}
-          </p>
-        )}
-
-        {/* Topics / Tags (GitHub & DEV.to) */}
-        {(isGitHub || isDevTo) && item.topics && item.topics.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {item.topics.map((topic) => (
-              <span
-                key={topic}
-                className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-soft)]"
-              >
-                {isDevTo ? `#${topic}` : topic}
-              </span>
-            ))}
-          </div>
-        )}
+        {summary}
+        {topics}
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
+          {stats}
+          {hnBadge}
+          {githubActions}
+        </div>
+        {guidePanel}
       </div>
-
-
-      {hnDiscussionUrl && (
-        <div className="mt-3">
-          <span
-            role="button"
-            tabIndex={0}
-            aria-label={`Also discussed on Hacker News: ${item.title}`}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.open(hnDiscussionUrl, '_blank', 'noopener,noreferrer');
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                e.stopPropagation();
-                window.open(hnDiscussionUrl, '_blank', 'noopener,noreferrer');
-              }
-            }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-orange-500/35 bg-orange-500/10 px-2.5 py-1.5 text-[12px] font-semibold text-orange-500"
-          >
-            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-            Also discussed on Hacker News
-          </span>
-        </div>
-      )}
-
-      {isGitHub && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <span
-            role="button"
-            tabIndex={0}
-            aria-label={`Watch videos about ${item.title} on YouTube`}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.open(
-                `https://www.youtube.com/results?search_query=${encodeURIComponent(item.title)}`,
-                '_blank',
-                'noopener,noreferrer'
-              );
-            }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--accent)]"
-          >
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            Videos
-          </span>
-        </div>
-      )}
-
-      {showInstallGuide && isGitHub && (
-        <div className="mt-3">
-          <span
-            role="button"
-            tabIndex={0}
-            aria-expanded={guideOpen}
-            onClick={toggleGuide}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') toggleGuide(e as unknown as React.MouseEvent);
-            }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--accent)]"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            How to install
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform ${guideOpen ? 'rotate-180' : ''}`}
-              aria-hidden="true"
-            />
-          </span>
-          {guideOpen && (
-            <div
-              className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[12.5px] leading-[1.55] text-[var(--text-2)]"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-            >
-              {guideLoading && <p>Loading install guide…</p>}
-              {guide && (
-                <>
-                  {guide.excerpt ? (
-                    <p className="whitespace-pre-wrap break-words">{guide.excerpt}</p>
-                  ) : (
-                    <ol className="list-decimal space-y-1 pl-4">
-                      {guide.fallbackSteps.map((step) => (
-                        <li key={step}>{step}</li>
-                      ))}
-                    </ol>
-                  )}
-                  <p className="mt-2 flex flex-wrap gap-x-3">
-                    <a
-                      href={guide.releasesUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-[var(--accent)] underline"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      Downloads (Releases)
-                    </a>
-                    <a
-                      href={guide.readmeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-[var(--accent)] underline"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      Full guide on GitHub
-                    </a>
-                  </p>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Stats Footer */}
-      <div className="mt-4 flex items-center justify-between gap-3 border-t border-[var(--border)]/80 pt-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 font-mono text-[12px] tabular-nums text-[var(--text-2)]">
-          {isGitHub ? (
-            <>
-              <span className="inline-flex items-center gap-1 text-[var(--text)]">
-                <Star className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                {formatCompactNumber(item.stars ?? 0)}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <GitFork className="h-3.5 w-3.5" aria-hidden="true" />
-                {formatCompactNumber(item.forks ?? 0)}
-              </span>
-              {item.language && (
-                <span className="inline-flex items-center gap-1.5 truncate font-sans text-[12px]">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: getLanguageColor(item.language) }}
-                    aria-hidden="true"
-                  />
-                  {item.language}
-                </span>
-              )}
-            </>
-          ) : isMastodon ? (
-            <>
-              <span className="inline-flex items-center gap-1 text-[var(--text)]">
-                <Heart className="h-3.5 w-3.5 text-[var(--indigo)]" aria-hidden="true" />
-                {formatCompactNumber(item.points ?? 0)}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Repeat2 className="h-3.5 w-3.5" aria-hidden="true" />
-                {formatCompactNumber(item.reblogs ?? 0)}
-              </span>
-              {item.domain && (
-                <span className="truncate font-sans text-[12px] text-[var(--muted)]">
-                  {item.domain}
-                </span>
-              )}
-            </>
-          ) : (
-            <>
-              {typeof item.points === 'number' && (
-                <span className="inline-flex items-center gap-1 text-[var(--text)]">
-                  {isDevTo ? (
-                    <Heart className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                  ) : (
-                    <ArrowUp className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                  )}
-                  {formatCompactNumber(item.points)}
-                  {isYouTube && item.points > 0 ? ' views' : ''}
-                </span>
-              )}
-              {typeof item.comments === 'number' && (
-                <span className="inline-flex items-center gap-1">
-                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                  {formatCompactNumber(item.comments)}
-                </span>
-              )}
-              {item.domain && (
-                <span className="truncate font-sans text-[12px] text-[var(--muted)]">
-                  {item.domain}
-                </span>
-              )}
-            </>
-          )}
-        </div>
-        <ExternalLink
-          className="h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-colors group-hover:text-[var(--accent)]"
-          aria-hidden="true"
+      {isGitHub ? (
+        <span className="shrink-0 pt-0.5">
+          <AvatarThumb src={item.ownerAvatar} label={item.ownerLogin} />
+        </span>
+      ) : (
+        <StoryImage
+          src={item.coverImage}
+          alt={item.title}
+          sourceLabel={item.sourceLabel}
+          dotColor={sourceStyle.dotColor}
+          variant="compact"
         />
-      </div>
+      )}
     </a>
   );
 }

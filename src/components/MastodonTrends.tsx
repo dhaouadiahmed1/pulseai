@@ -12,8 +12,8 @@ export function MastodonTagsRow({ tags }: MastodonTagsRowProps) {
 
   return (
     <section aria-label="Trending tech hashtags on Mastodon" className="mb-5">
-      <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--indigo)]">
-        <Hash className="h-3.5 w-3.5" aria-hidden="true" />
+      <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
+        <Hash className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
         <span>Trending tech on Mastodon</span>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -23,9 +23,9 @@ export function MastodonTagsRow({ tags }: MastodonTagsRowProps) {
             href={tag.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[#6364FF]/28 bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] whitespace-nowrap transition-colors hover:border-[#818CF8]/60 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] whitespace-nowrap transition-colors hover:border-[var(--accent)]/50 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
-            <span className="text-[var(--indigo)]">#{tag.name}</span>
+            <span>#{tag.name}</span>
             {tag.uses > 0 && (
               <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-2)]">
                 {formatCompactNumber(tag.uses)}
@@ -58,7 +58,7 @@ export function MastodonPostsSection({ posts, nowMs }: MastodonPostsSectionProps
       </div>
       <div
         data-testid="mastodon-grid"
-        className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+        className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
       >
         {posts.map((post, idx) => (
           <FeedCard key={post.id} item={post} index={idx} nowMs={nowMs} />

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FullErrorState, PartialErrorBanner } from './components/ErrorNotice';
 import { FeedCard } from './components/FeedCard';
 import { FeedToolbar } from './components/FeedToolbar';
-import { Header } from './components/Header';
+import { BottomTabBar, Header } from './components/Header';
 import { SplashScreen } from './components/SplashScreen';
 import { MastodonPostsSection, MastodonTagsRow } from './components/MastodonTrends';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -328,7 +328,7 @@ export default function App() {
         }
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-12 lg:px-8">
         <section
           key={`${activeTab}:${activeTab === 'github' ? `${githubCategory}:${githubMode}:${githubRange}` : ''}`}
           role="tabpanel"
@@ -423,13 +423,14 @@ export default function App() {
           {!isLoading && filteredItems.length > 0 && (
             <div
               data-testid="feed-grid"
-              className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+              className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
             >
               {filteredItems.map((item, idx) => (
                 <FeedCard
                   key={item.id}
                   item={item}
                   index={idx}
+                  variant={activeTab !== 'github' && idx === 0 ? 'hero' : 'compact'}
                   nowMs={nowMs}
                   showInstallGuide={activeTab === 'github' && githubCategory === 'os'}
                   hnDiscussionUrl={(() => {
@@ -448,7 +449,7 @@ export default function App() {
         </section>
       </main>
 
-      <footer className="mt-auto border-t border-[var(--border)]/80 bg-[var(--canvas)] pb-[env(safe-area-inset-bottom)]">
+      <footer className="mt-auto border-t border-[var(--border)]/80 bg-[var(--canvas)] pb-[calc(env(safe-area-inset-bottom)+72px)] md:pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-center sm:flex-row sm:px-6 sm:text-left lg:px-8">
           <p className="text-xs text-[var(--text-2)]">
             Data: Hacker News, DEV.to, Mastodon, GitHub, TechCrunch, The Verge, VentureBeat
@@ -457,6 +458,7 @@ export default function App() {
         </div>
       </footer>
 
+      <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
       <OfflineIndicator />
     </div>
   );
