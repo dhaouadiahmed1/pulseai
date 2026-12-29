@@ -60,6 +60,13 @@ function AvatarThumb({ src, label }: { src?: string; label?: string }) {
  * Story image at a consistent ratio (hero 16:9, row thumb 4:3) with a
  * placeholder of the same size when the story has no image or it fails,
  * so rows never shift or show empty boxes.
+ *
+ * Cropping (AHMED's video, 29 Dec): wide screenshot images lost their
+ * side text under object-cover. Once the natural size loads, images
+ * whose aspect is far from the frame (much wider, or portrait/square)
+ * switch to object-contain on the surface background — whole image,
+ * no cropped text. Near-frame images keep object-cover, anchored top
+ * so headlines/faces survive the crop.
  */
 function StoryImage({
   src,
@@ -74,11 +81,17 @@ function StoryImage({
   dotColor: string;
   variant: 'hero' | 'compact';
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ src: string; ratio: number } | null>(null);
+  const failed = Boolean(src) && failedSrc === src;
+  const ratio = loaded && loaded.src === src ? loaded.ratio : undefined;
+  const frameRatio = variant === 'hero' ? 16 / 9 : 4 / 3;
+  const contain =
+    ratio !== undefined && (ratio > frameRatio * 1.35 || ratio < frameRatio * 0.62);
   const frame =
     variant === 'hero'
       ? // Fixed 16:9, height-capped so the wide desktop hero (col-span-2)
-        // never becomes a giant box; object-cover crops, ratio preserved.
+        // never becomes a giant box; ratio preserved.
         'aspect-video max-h-72 w-full rounded-xl sm:max-h-80'
       : 'aspect-[4/3] w-[76px] shrink-0 self-start rounded-lg sm:w-20';
 
@@ -104,14 +117,30 @@ function StoryImage({
   }
 
   return (
-    <span className={`${frame} block overflow-hidden border border-[var(--border)] bg-[var(--surface-2)]`}>
+    <span
+      className={`${frame} block overflow-hidden border border-[var(--border)] ${
+        contain
+          ? 'bg-gradient-to-br from-[var(--surface-2)] to-[var(--surface)]'
+          : 'bg-[var(--surface-2)]'
+      }`}
+    >
       <img
         src={src}
         alt={alt}
         loading="lazy"
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+        onError={() => setFailedSrc(src)}
+        onLoad={(e) => {
+          const { naturalWidth, naturalHeight } = e.currentTarget;
+          if (naturalWidth > 0 && naturalHeight > 0) {
+            setLoaded({ src, ratio: naturalWidth / naturalHeight });
+          }
+        }}
+        className={`h-full w-full transition-transform duration-300 ${
+          contain
+            ? 'object-contain'
+            : 'object-cover object-[center_top] group-hover:scale-[1.02]'
+        }`}
       />
     </span>
   );
@@ -170,7 +199,7 @@ export function FeedCard({
   const title = isGitHub ? (
     <h3
       title={item.title}
-      className="mt-1.5 line-clamp-2 break-words text-[15px] leading-[1.35] tracking-tight text-[var(--text)] transition-colors group-hover:text-[var(--accent)]"
+      className="mt-1.5 line-clamp-3 text-[15px] leading-[1.35] tracking-tight text-[var(--text)] [overflow-wrap:anywhere] transition-colors group-hover:text-[var(--accent)]"
     >
       {item.title.includes('/') ? (
         <>
@@ -191,10 +220,13 @@ export function FeedCard({
     </h3>
   ) : (
     <h3
-      className={`mt-1.5 font-semibold text-[var(--text)] [text-wrap:balance] transition-colors group-hover:text-[var(--accent)] ${
+      title={item.title}
+      className={`mt-1.5 break-words font-semibold text-[var(--text)] [text-wrap:balance] transition-colors group-hover:text-[var(--accent)] ${
         isHero
-          ? 'line-clamp-3 text-[19px] leading-[1.3] sm:text-[21px]'
-          : 'line-clamp-2 text-[15.5px] leading-[1.38]'
+          ? 'line-clamp-4 text-[19px] leading-[1.3] sm:line-clamp-3 sm:text-[21px]'
+          : // 3 lines on mobile: fewer mid-word "…" truncations (video,
+            // 29 Dec); density cost is one line only on long titles.
+            'line-clamp-3 text-[15.5px] leading-[1.38]'
       }`}
     >
       {item.title}

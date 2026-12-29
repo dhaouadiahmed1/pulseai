@@ -660,15 +660,24 @@ export const TECH_HASHTAG_KEYWORDS = [
   'indiehackers', 'buildinpublic', '100daysofcode', 'frontend', 'backend',
   'fediverse', 'pixelfed', 'libreoffice', 'citrix', 'signalapp',
   'fullstack', 'uxdesign', 'iot', 'gadget',
+  // Lowercase compounds whose short keyword can't be tokenised out.
+  'aiart', 'aitools', 'ainews', 'devlife', 'technews', 'rustlang',
 ] as const;
+
+// Whole tokens that merely start/end with a long keyword by accident.
+const HASHTAG_FALSE_FRIENDS = new Set(['reaction', 'reactions', 'insecurity']);
 
 export function isTechHashtag(name: string): boolean {
   const raw = name.replace(/^#/, '').trim();
   if (!raw) return false;
   const normalized = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
-  // CamelCase / acronym tokens, so short keywords match as words:
-  // #AIPhoto -> [ai, photo], #DevOps -> [dev, ops], #DailyPhoto -> [daily, photo]
-  // (bare substring matching would let "ai" match #DailyPhoto).
+  if (HASHTAG_FALSE_FRIENDS.has(normalized)) return false;
+  // CamelCase / acronym tokens, so keywords match as whole words:
+  // #AIPhoto -> [ai, photo], #DevOps -> [dev, ops],
+  // #PixelfedEveryColor -> [pixelfed, every, color],
+  // #AirPollution -> [air, pollution] — NOT tech: the old short-keyword
+  // prefix rule let "ai" match the token "air" (AHMED's video, 29 Dec).
+  // Likewise #Awesome (aws), #Device (dev), #Barcode (code) must not match.
   const tokens = raw
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -677,12 +686,26 @@ export function isTechHashtag(name: string): boolean {
     .filter(Boolean);
   return TECH_HASHTAG_KEYWORDS.some((keyword) => {
     if (normalized === keyword) return true;
-    if (keyword.length >= 5 && normalized.includes(keyword)) return true;
     if (tokens.includes(keyword)) return true;
-    // Short keyword as a token prefix: #AIart, #DevLife.
+    // Keyword split across consecutive camel tokens:
+    // #LearnMachineLearning, #OpenSourceDaily.
+    for (let i = 0; i < tokens.length; i += 1) {
+      let joined = '';
+      for (let j = i; j < tokens.length && joined.length < keyword.length; j += 1) {
+        joined += tokens[j];
+        if (joined === keyword) return true;
+      }
+    }
+    // Long keyword as a token prefix/suffix for lowercase compounds:
+    // #linuxmint, #learnpython. Never a middle substring (#TrustMe),
+    // and never for short keywords (#AirPollution).
     return (
-      keyword.length <= 3 &&
-      tokens.some((token) => token.startsWith(keyword) && token.length <= keyword.length + 4)
+      keyword.length >= 5 &&
+      tokens.some(
+        (token) =>
+          !HASHTAG_FALSE_FRIENDS.has(token) &&
+          (token.startsWith(keyword) || token.endsWith(keyword))
+      )
     );
   });
 }
@@ -738,9 +761,9 @@ export function filterTechMastodonPosts(items: FeedItem[], maxPosts: number = 10
     .slice(0, maxPosts);
 }
 
-// Curated tech tags used to supplement trending tags when fewer than 3
-// trending tags are tech (most days: #TuneTuesday etc. dominate). Real
-// usage counts come from /api/v1/tags/:name history, sorted by uses.
+// Curated tech tags used to supplement trending tags up to 8 shown
+// (most days trending tech alone is only ~4 weak tags). Real usage
+// counts come from /api/v1/tags/:name history, sorted by uses.
 export const CURATED_TECH_TAGS = [
   'AI', 'OpenSource', 'Linux', 'Cybersecurity', 'Android',
   'Programming', 'MachineLearning', 'WebDev', 'Python', 'RustLang',
@@ -1117,8 +1140,8 @@ export async function fetchSocialTrends(): Promise<FeedResult> {
   };
 
   // Mastodon (Jarvis audit Lot 1): trends from mastodon.social + fosstodon
-  // (tech instance), tech-filtered; hashtags supplemented with curated tech
-  // tags (real usage counts) when trending tags are mostly off-topic.
+  // (tech instance), tech-filtered; hashtags always supplemented with
+  // curated tech tags (real usage counts) to reach 8 shown.
   const fetchMastodonJson = async <T,>(url: string): Promise<T> => {
     const response = await fetchJsonWithTimeout(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -1138,7 +1161,11 @@ export async function fetchSocialTrends(): Promise<FeedResult> {
       r.status === 'fulfilled' ? parseMastodonTags(r.value) : []
     );
     const techTrending = trending.filter((tag) => isTechHashtag(tag.name));
-    if (techTrending.length >= 3) return mergeTechHashtags(techTrending, []);
+    // Always supplement with curated tags to reach 8 shown (trending
+    // tech first); only skip the extra fetches when 8 unique trending
+    // tech tags already fill the block.
+    const uniqueTrending = new Set(techTrending.map((t) => t.name.toLowerCase()));
+    if (uniqueTrending.size >= 8) return mergeTechHashtags(techTrending, []);
     const curatedSettled = await Promise.allSettled(
       CURATED_TECH_TAGS.map((tag) =>
         fetchMastodonJson<MastodonTagResponse>(

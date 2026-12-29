@@ -612,6 +612,21 @@ test('isTechHashtag keeps tech tags, drops general-interest ones', () => {
   }
 });
 
+test('isTechHashtag token matching: AirPollution is not AI (video, 29 Dec)', () => {
+  // Short keywords must match a whole camelCase token, never a prefix:
+  // air != ai, awesome != aws, device != dev, barcode != code.
+  for (const tag of ['AirPollution', 'Awesome', 'Device', 'Barcode', 'Reaction', 'Aisle']) {
+    assert.equal(isTechHashtag(tag), false, tag);
+  }
+  // Whole-token and long-keyword compound matches still work.
+  for (const tag of [
+    'PixelfedEveryColor', 'LibreOffice', 'citrix', 'AIPhoto', 'AITools',
+    'LearnMachineLearning', 'linuxmint', 'learnpython', 'OpenSourceDaily',
+  ]) {
+    assert.equal(isTechHashtag(tag), true, tag);
+  }
+});
+
 test('filterTechHashtags caps at 8 and hides block under 3 tech tags', () => {
   const tag = (name: string) => ({ name, url: `https://mastodon.social/tags/${name}`, uses: 1 });
   const mixed = ['TuneTuesday', 'AI', 'Cuba', 'Linux', 'Python', 'Cats'].map(tag);
@@ -747,6 +762,21 @@ test('mergeTechHashtags supplements trending with curated by uses, dedupes', () 
   const tag = (name: string, uses: number) => ({ name, url: `https://mastodon.social/tags/${name}`, uses });
   const merged = mergeTechHashtags([tag('Citrix', 50)], [tag('AI', 988), tag('Linux', 453), tag('citrix', 10)]);
   assert.deepEqual(merged.map((t) => t.name), ['Citrix', 'AI', 'Linux']);
+  // Weak trending day (4 tags, as in AHMED's video): curated fills to 8,
+  // trending first, then curated by real uses.
+  const trending = [tag('PixelfedEveryColor', 44), tag('citrix', 13), tag('LibreOffice', 5)];
+  const curated = [
+    tag('Linux', 453), tag('AI', 988), tag('OpenSource', 700),
+    tag('Cybersecurity', 752), tag('Android', 300), tag('Python', 200),
+    tag('Programming', 150), tag('WebDev', 100), tag('MachineLearning', 90),
+    tag('RustLang', 80),
+  ];
+  const filled = mergeTechHashtags(trending, curated);
+  assert.equal(filled.length, 8);
+  assert.deepEqual(
+    filled.map((t) => t.name),
+    ['PixelfedEveryColor', 'citrix', 'LibreOffice', 'AI', 'Cybersecurity', 'OpenSource', 'Linux', 'Android']
+  );
 });
 
 test('selectTodaysTop5 excludes >48h and off-topic HN; relevance check', () => {

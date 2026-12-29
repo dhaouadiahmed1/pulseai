@@ -1,5 +1,5 @@
 import { ChevronDown, Search, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AiNewsSourceFilter, GitHubCategory, GitHubMode, GitHubTimeRange, TabId } from '../types';
 
 interface FeedToolbarProps {
@@ -44,6 +44,67 @@ const PLACEHOLDERS: Record<TabId, string> = {
   social: 'Search social trends…',
   github: 'Search repos…',
 };
+
+/**
+ * Horizontally swipeable chip row. The scroll area is confined to its
+ * own flex box (never slides under the neighbouring dropdown, which
+ * used to cut a chip to a single letter — AHMED's video, 29 Dec) and
+ * fades at whichever edge still has hidden chips, so a partial chip
+ * reads as "swipe for more" instead of a truncation. No fade when
+ * everything fits or that edge is reached.
+ */
+function ChipScrollRow({
+  label,
+  className = '',
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState({ left: false, right: false });
+
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setFade({ left: el.scrollLeft > 4, right: el.scrollLeft < max - 4 });
+  }, []);
+
+  useEffect(() => {
+    update();
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [update, children]);
+
+  const mask =
+    fade.left && fade.right
+      ? 'linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent)'
+      : fade.right
+        ? 'linear-gradient(to right, black calc(100% - 28px), transparent)'
+        : fade.left
+          ? 'linear-gradient(to right, transparent, black 28px)'
+          : undefined;
+
+  return (
+    <div
+      ref={ref}
+      onScroll={update}
+      role="group"
+      aria-label={label}
+      style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
+      className={`no-scrollbar flex min-w-0 flex-nowrap items-center gap-2 overflow-x-auto ${className}`}
+    >
+      {children}
+      {/* End spacer so the last chip can scroll fully clear of the fade */}
+      <span className="w-2 shrink-0" aria-hidden="true" />
+    </div>
+  );
+}
 
 const SEARCH_LABELS: Record<TabId, string> = {
   ai: 'Search AI news, models, or sources',
@@ -108,7 +169,7 @@ export function FeedToolbar({
       </div>
 
       {activeTab === 'ai' && aiSources.length > 0 && (
-        <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="group" aria-label="AI news source">
+        <ChipScrollRow label="AI news source">
           {[{ id: 'all' as const, label: 'All' }, ...aiSources].map(({ id, label }) => {
             const selected = aiSource === id;
             return (
@@ -127,17 +188,13 @@ export function FeedToolbar({
               </button>
             );
           })}
-        </div>
+        </ChipScrollRow>
       )}
 
       {activeTab === 'github' && (
         <div className="flex items-center gap-2">
-          {/* Categories: one horizontally swipeable row */}
-          <div
-            className="no-scrollbar -mx-4 flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0"
-            role="group"
-            aria-label="Repository category"
-          >
+          {/* Categories: swipeable row confined beside the dropdown */}
+          <ChipScrollRow label="Repository category" className="flex-1">
             {GITHUB_CATEGORIES.map(({ id, label }) => {
               const selected = githubCategory === id;
               return (
@@ -156,7 +213,7 @@ export function FeedToolbar({
                 </button>
               );
             })}
-          </div>
+          </ChipScrollRow>
 
           <GitHubModeRangeMenu
             githubMode={githubMode}

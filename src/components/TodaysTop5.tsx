@@ -61,7 +61,7 @@ export function TodaysTop5({ items, nowMs }: TodaysTop5Props) {
                     {index + 1}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span title={item.title} className="block truncate text-sm font-semibold leading-snug text-[var(--text)] group-hover:text-[var(--accent)]">
+                    <span title={item.title} className="block break-words line-clamp-2 text-sm font-semibold leading-snug text-[var(--text)] group-hover:text-[var(--accent)]">
                       {item.title}
                     </span>
                     <span className="mt-0.5 block truncate text-[13px] leading-snug text-[var(--text-soft)]">
