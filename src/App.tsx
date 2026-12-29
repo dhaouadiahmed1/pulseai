@@ -9,7 +9,13 @@ import { MastodonPostsSection, MastodonTagsRow } from './components/MastodonTren
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SkeletonGrid } from './components/SkeletonGrid';
 import { TodaysTop5 } from './components/TodaysTop5';
-import { clearFeedCache, getCachedFeed, setCachedFeed } from './services/cache';
+import {
+  cachedResultsBanner,
+  getCachedFeed,
+  getCachedFeedEntry,
+  resolveFeedFallback,
+  setCachedFeed,
+} from './services/cache';
 import {
   fetchAiNews,
   fetchGitHubRepos,
@@ -79,13 +85,21 @@ export default function App() {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const activeKeyRef = useRef<string>('ai');
   const inFlightRef = useRef<Map<string, Promise<FeedResult | null>>>(new Map());
-  const preloadedCombosRef = useRef<Map<string, number>>(new Map());
+  const feedStateRef = useRef<Record<string, FeedResult>>({});
+  feedStateRef.current = feedState;
+  // Known GitHub rate-limit reset: until then, don't burn requests —
+  // serve cached results (or the rate-limit error) instead.
+  const githubRateLimitResetRef = useRef<number>(0);
+  const lastPreloadBatchRef = useRef<number>(0);
   const [preloadingKeys, setPreloadingKeys] = useState<ReadonlySet<string>>(new Set());
 
   const currentKey = getCacheKey(activeTab, githubCategory, githubMode, githubRange);
   activeKeyRef.current = currentKey;
 
-  const currentFeed = feedState[currentKey] ?? getCachedFeed(currentKey) ?? null;
+  // Fresh or stale cache shows immediately on tab/category switch;
+  // loadFeed decides whether a network refresh is still needed.
+  const currentFeed =
+    feedState[currentKey] ?? getCachedFeedEntry(currentKey)?.result ?? null;
   const searchQuery = searchByTab[activeTab];
 
   // Keep relative timestamps gently fresh every 60s
@@ -103,31 +117,69 @@ export default function App() {
       forceRefresh: boolean = false
     ): Promise<FeedResult | null> => {
       const key = getCacheKey(tab, category, mode, range);
+      const entry = getCachedFeedEntry(key);
+      const stateResult = feedStateRef.current[key];
+      // Fuller previous results (fresh cache, stale cache, or what's on
+      // screen) are the fallback if this fetch fails or comes back partial.
+      const previous =
+        entry?.result ??
+        (stateResult && stateResult.items.length > 0 ? stateResult : null);
 
-      if (!forceRefresh) {
-        const cached = getCachedFeed(key);
-        if (cached) {
-          setFeedState((prev) => (prev[key] === cached ? prev : { ...prev, [key]: cached }));
-          setLoadingKey((prev) => (prev === key ? null : prev));
-          return cached;
-        }
-        const inFlight = inFlightRef.current.get(key);
-        if (inFlight) {
-          // Same feed already loading (e.g. category preload): share it
-          // instead of firing a duplicate request.
-          if (key === activeKeyRef.current) setLoadingKey(key);
-          return inFlight;
-        }
-      }
-      // Remember any fuller cached result before a forced refresh clears it,
-      // so a partial (e.g. rate-limited) result cannot poison the cache.
-      const previousCached = getCachedFeed(key);
-      if (forceRefresh) {
-        clearFeedCache(key);
+      if (!forceRefresh && entry?.fresh) {
+        // Within TTL (GitHub: ~45 min, persisted): no network at all.
+        setFeedState((prev) =>
+          prev[key] === entry.result ? prev : { ...prev, [key]: entry.result }
+        );
+        setLoadingKey((prev) => (prev === key ? null : prev));
+        return entry.result;
       }
 
-      const hasExistingData = Boolean(getCachedFeed(key) || feedState[key]?.items.length);
-      if (forceRefresh && hasExistingData) {
+      const inFlight = inFlightRef.current.get(key);
+      if (inFlight) {
+        // Dedupe every duplicate: preload + tab switch, double-tapped
+        // refresh, mode/range toggling back to a loading category.
+        if (key === activeKeyRef.current) {
+          if (previous?.items.length) setRefreshingKey(key);
+          else setLoadingKey(key);
+        }
+        return inFlight;
+      }
+
+      if (tab === 'github' && githubRateLimitResetRef.current > Date.now()) {
+        // Known rate-limit window: respect it, even on manual refresh.
+        // Cached results stay up with a banner; the full error screen
+        // only appears when there is no cache at all.
+        const resetMs = githubRateLimitResetRef.current;
+        const banner = cachedResultsBanner([
+          { source: 'GitHub', message: '', isRateLimit: true, rateLimitResetMs: resetMs },
+        ]);
+        const result: FeedResult =
+          previous && previous.items.length > 0
+            ? { ...previous, errors: [banner] }
+            : {
+                items: [],
+                errors: [
+                  {
+                    source: 'GitHub',
+                    message: banner.message.replace(
+                      'Showing cached results · ',
+                      'GitHub search rate limit reached. '
+                    ),
+                    isRateLimit: true,
+                    rateLimitResetMs: resetMs,
+                  },
+                ],
+                fetchedAt: Date.now(),
+              };
+        setFeedState((prev) => ({ ...prev, [key]: result }));
+        setLoadingKey((prev) => (prev === key ? null : prev));
+        return result;
+      }
+
+      if (previous && previous.items.length > 0) {
+        // Stale-while-revalidate: keep cached results on screen while
+        // the refresh runs (spinner, not skeleton).
+        setFeedState((prev) => (prev[key] ? prev : { ...prev, [key]: previous }));
         setRefreshingKey(key);
       } else if (key === activeKeyRef.current) {
         setLoadingKey(key);
@@ -144,23 +196,34 @@ export default function App() {
             result = await fetchGitHubRepos(category, range, mode);
           }
 
-          if (result.errors.length === 0) {
-            setCachedFeed(key, result);
-          } else if (
-            previousCached &&
-            previousCached.errors.length === 0 &&
-            previousCached.items.length > result.items.length
-          ) {
-            // Partial result: show it with its warning, but keep the fuller
-            // cached result (original expiry preserved via its fetchedAt).
-            setCachedFeed(key, previousCached);
+          if (tab === 'github') {
+            const resetMs = result.errors.find((e) => e.isRateLimit)?.rateLimitResetMs;
+            githubRateLimitResetRef.current =
+              resetMs && resetMs > Date.now() ? resetMs : 0;
           }
 
-          setFeedState((prev) => ({ ...prev, [key]: result }));
+          if (result.errors.length === 0) {
+            setCachedFeed(key, result);
+          }
+          // Failed/partial results never replace fuller cached results
+          // and never poison the cache (entry left untouched).
+          const display = resolveFeedFallback(previous, result);
+          setFeedState((prev) => ({ ...prev, [key]: display }));
           setNowMs(Date.now());
-          return result;
+          return display;
         } catch {
-          return null;
+          const display = resolveFeedFallback(previous, {
+            items: [],
+            errors: [
+              {
+                source: tab === 'github' ? 'GitHub' : 'Feed',
+                message: 'Could not load this feed. Check your connection and try again.',
+              },
+            ],
+            fetchedAt: Date.now(),
+          });
+          setFeedState((prev) => ({ ...prev, [key]: display }));
+          return display;
         } finally {
           inFlightRef.current.delete(key);
           setLoadingKey((prev) => (prev === key ? null : prev));
@@ -170,27 +233,29 @@ export default function App() {
       inFlightRef.current.set(key, task);
       return task;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
-  // Trigger fetch whenever active tab or GitHub filter changes (uses 10-min memory cache)
+  // Trigger fetch whenever active tab or GitHub filter changes.
+  // Fresh cache (GitHub ~45 min persisted) serves with no network;
+  // stale cache shows instantly while revalidating.
   useEffect(() => {
     void loadFeed(activeTab, githubCategory, githubMode, githubRange, false);
   }, [activeTab, githubCategory, githubMode, githubRange, loadFeed]);
 
   // True preload (Jarvis audit Lot 2): start as soon as AI News lands
-  // (idle-ish, not after a GitHub visit), prioritized categories first,
-  // short gaps. Request budget: all 5 categories = 9 search requests
-  // (android/windows/os 1 each, coding/ai 3 each), under GitHub's
-  // unauthenticated 10/min; stops at the first error/partial result.
+  // (idle-ish, not after a GitHub visit), prioritized categories first.
+  // Only stale/missing categories are fetched — with the persisted
+  // 45-min cache a warm app preloads nothing. A batch is 9 search
+  // requests (android/windows/os 1 each, coding/ai 3 each) against
+  // GitHub's unauthenticated 10/min per-IP limit, so batches are at
+  // most one per minute (mode/range toggling can't re-burn the quota)
+  // and stop at the first error/partial result.
   const aiLoaded = Boolean(feedState['ai']);
   useEffect(() => {
     if (!aiLoaded) return;
-    const combo = `${githubMode}:${githubRange}`;
-    const lastPreload = preloadedCombosRef.current.get(combo) ?? 0;
-    if (Date.now() - lastPreload < 10 * 60 * 1000) return;
-    preloadedCombosRef.current.set(combo, Date.now());
+    if (Date.now() - lastPreloadBatchRef.current < 60_000) return;
+    lastPreloadBatchRef.current = Date.now();
 
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -210,7 +275,7 @@ export default function App() {
             return next;
           });
           if (!result || result.errors.length > 0) return; // rate limit: stop
-          await new Promise((resolve) => window.setTimeout(resolve, 1200));
+          await new Promise((resolve) => window.setTimeout(resolve, 2500));
         }
       })();
     }, 600);
@@ -468,9 +533,13 @@ export default function App() {
         </section>
       </main>
 
-      <footer className="mt-auto border-t border-[var(--border)]/80 bg-[var(--canvas)] pb-[calc(env(safe-area-inset-bottom)+72px)] md:pb-[env(safe-area-inset-bottom)]">
+      {/* Bottom padding clears the fixed mobile tab bar (56px + safe
+          area). calc() needs spaces around + — written with Tailwind
+          underscores; the spaceless version was invalid CSS and the
+          footer text sat behind the tab bar (29 Dec screenshot). */}
+      <footer className="mt-auto border-t border-[var(--border)]/80 bg-[var(--canvas)] pb-[calc(env(safe-area-inset-bottom)_+_88px)] md:pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-center sm:flex-row sm:px-6 sm:text-left lg:px-8">
-          <p className="text-xs text-[var(--text-2)]">
+          <p className="min-w-0 break-words text-xs leading-relaxed text-[var(--text-2)]">
             Data: Hacker News, DEV.to, Mastodon, GitHub, TechCrunch, The Verge, VentureBeat
           </p>
           <p className="font-mono text-[11px] text-[var(--muted)]">PulseAI</p>

@@ -1353,6 +1353,7 @@ export function gitHubQueryErrors(
           ? `GitHub rate limit — showing partial results (${successes} of ${outcomes.length} searches loaded).${resetNote}`
           : `Some GitHub searches failed — showing partial results (${successes} of ${outcomes.length} searches loaded). Try Refresh.`,
         isRateLimit: rateLimited || undefined,
+        rateLimitResetMs: rateLimited ? resetMs : undefined,
       },
     ];
   }
@@ -1361,8 +1362,11 @@ export function gitHubQueryErrors(
     return [
       {
         source: 'GitHub',
-        message: `GitHub API rate limit reached. Unauthenticated requests are limited to 60 per hour.${resetNote}`,
+        // Search API limit (not the 60/hr core limit): 10 requests/min
+        // unauthenticated, per IP — the reset header is usually ~1 min out.
+        message: `GitHub search rate limit reached. Unauthenticated search is limited to 10 requests per minute.${resetNote}`,
         isRateLimit: true,
+        rateLimitResetMs: resetMs,
       },
     ];
   }
@@ -1390,41 +1394,46 @@ export async function fetchGitHubRepos(
 ): Promise<FeedResult> {
   const urls = buildGitHubSearchUrls(category, range, mode);
   const fetchedAt = Date.now();
-  const settled = await Promise.allSettled(
-    urls.map(async (u): Promise<{ outcome: GitHubQueryOutcome; payload?: GitHubSearchResponse }> => {
+  const outcomes: GitHubQueryOutcome[] = [];
+  const payloads: GitHubSearchResponse[] = [];
+  // Sequential, not parallel: multi-query categories (coding/ai/os) stop
+  // at the first rate-limit response instead of burning the remaining
+  // searches against an already-exhausted per-IP quota.
+  for (const u of urls) {
+    try {
       const response = await fetchJsonWithTimeout(u, {
         headers: { Accept: 'application/vnd.github+json' },
       });
       if (!response.ok) {
         const resetHeader = response.headers.get('x-ratelimit-reset');
         const resetMs = resetHeader ? Number.parseInt(resetHeader, 10) * 1000 : NaN;
-        return {
-          outcome: {
-            ok: false,
-            status: response.status,
-            rateLimitResetMs: Number.isFinite(resetMs) ? resetMs : null,
-          },
-        };
+        outcomes.push({
+          ok: false,
+          status: response.status,
+          rateLimitResetMs: Number.isFinite(resetMs) ? resetMs : null,
+        });
+        if (response.status === 403 || response.status === 429) {
+          // Remaining searches would fail the same way: count them as
+          // rate-limited (honest partial counts) without sending them.
+          for (let i = outcomes.length; i < urls.length; i += 1) {
+            outcomes.push({
+              ok: false,
+              status: response.status,
+              rateLimitResetMs: Number.isFinite(resetMs) ? resetMs : null,
+            });
+          }
+          break;
+        }
+        continue;
       }
       const payload = (await response.json()) as GitHubSearchResponse;
-      return {
-        outcome: {
-          ok: true,
-          status: response.status,
-          incomplete: payload.incomplete_results === true || undefined,
-        },
-        payload,
-      };
-    })
-  );
-
-  const outcomes: GitHubQueryOutcome[] = [];
-  const payloads: GitHubSearchResponse[] = [];
-  for (const result of settled) {
-    if (result.status === 'fulfilled') {
-      outcomes.push(result.value.outcome);
-      if (result.value.payload) payloads.push(result.value.payload);
-    } else {
+      outcomes.push({
+        ok: true,
+        status: response.status,
+        incomplete: payload.incomplete_results === true || undefined,
+      });
+      payloads.push(payload);
+    } catch {
       outcomes.push({ ok: false }); // network error / timeout / bad JSON
     }
   }

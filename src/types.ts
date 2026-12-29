@@ -51,6 +51,8 @@ export interface SourceError {
   source: string;
   message: string;
   isRateLimit?: boolean;
+  /** When GitHub's rate-limit window resets (ms), if the API said so. */
+  rateLimitResetMs?: number;
 }
 
 export interface FeedResult {

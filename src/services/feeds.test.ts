@@ -557,6 +557,7 @@ test('gitHubQueryErrors warns on partial rate-limit failure beside items', () =>
   );
   assert.equal(errors.length, 1);
   assert.equal(errors[0].isRateLimit, true);
+  assert.equal(errors[0].rateLimitResetMs, now + 30 * 60_000);
   assert.match(errors[0].message, /rate limit — showing partial results \(2 of 3 searches loaded\)/);
   assert.match(errors[0].message, /Resets around/);
 });
