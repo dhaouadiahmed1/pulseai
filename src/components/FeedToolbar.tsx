@@ -46,6 +46,23 @@ const PLACEHOLDERS: Record<TabId, string> = {
 };
 
 /**
+ * One shared control style for category/source chips AND the
+ * "New · This Week" dropdown (AHMED, 29 Dec: "Make the first one
+ * like the second" — Android chip boxed vs dropdown boxed).
+ * Identical height (44px tap target), padding, radius, background,
+ * border and type; only the selected chip's teal accent differs.
+ */
+const CONTROL_BASE =
+  'inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-2xl border px-4 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
+
+const chipClass = (selected: boolean) =>
+  `${CONTROL_BASE} ${
+    selected
+      ? 'border-[var(--accent)]/60 bg-[var(--accent)]/14 text-[var(--accent)]'
+      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--border-hover)]'
+  }`;
+
+/**
  * Horizontally swipeable chip row. The scroll area is confined to its
  * own flex box (never slides under the neighbouring dropdown, which
  * used to cut a chip to a single letter — AHMED's video, 29 Dec) and
@@ -178,11 +195,7 @@ export function FeedToolbar({
                 type="button"
                 aria-pressed={selected}
                 onClick={() => onAiSourceChange(id)}
-                className={`min-h-[40px] rounded-xl border px-3 sm:px-4 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                  selected
-                    ? 'border-[var(--accent)]/60 bg-[var(--accent)]/14 text-[var(--accent)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] hover:border-[var(--border-hover)] hover:text-[var(--text)]'
-                }`}
+                className={chipClass(selected)}
               >
                 {label}
               </button>
@@ -203,11 +216,7 @@ export function FeedToolbar({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => onGitHubCategoryChange(id)}
-                  className={`min-h-[40px] rounded-xl border px-3 sm:px-4 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                    selected
-                      ? 'border-[var(--accent)]/60 bg-[var(--accent)]/14 text-[var(--accent)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] hover:border-[var(--border-hover)] hover:text-[var(--text)]'
-                  }`}
+                  className={chipClass(selected)}
                 >
                   {label}
                 </button>
@@ -290,7 +299,7 @@ function GitHubModeRangeMenu({
         aria-expanded={open}
         title={explanation}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold whitespace-nowrap text-[var(--text)] transition-colors hover:border-[var(--border-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className={`${CONTROL_BASE} gap-1.5 border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--border-hover)]`}
       >
         {modeLabel} · {rangeLabel}
         <ChevronDown
