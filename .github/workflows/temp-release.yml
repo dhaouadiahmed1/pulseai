@@ -1,0 +1,41 @@
+name: Temp Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PulseAI-APK
+          run-id: 52588298400
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apkdir
+      - name: Prepare APK
+        run: |
+          find apkdir -type f -ls
+          cp "$(find apkdir -name '*.apk' | head -1)" PulseAI-v1.0.39.apk
+          ls -lh PulseAI-v1.0.39.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.39
+          name: PulseAI v1.0.39
+          target_commitish: 1d428d5
+          body: |
+            ## PulseAI v1.0.39
+
+            Build du run #39 (commit 1d428d5, branche main).
+
+            ### Nouveautés du jour
+            - hero/compact design
+            - Today's top 5
+            - Mastodon tech hashtags
+            - stronger spam filter
+            - GitHub cache + rate-limit fallback
+            - bottom tab bar
+            - chips matching dropdown
+          files: PulseAI-v1.0.39.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
