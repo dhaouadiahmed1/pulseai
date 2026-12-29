@@ -749,12 +749,25 @@ test('Mastodon tech post filter drops comics/fiction, keeps tech', () => {
     source: 'mastodon', sourceLabel: 'Mastodon', description,
     publishedAt: NOW, points: 100, topics,
   });
+  // Tightened (Jarvis final retest, ~4/10 non-tech): hashtag, or 2+
+  // distinct tech keywords, or fosstodon author + 1 keyword. One weak
+  // keyword alone no longer passes.
   assert.equal(isTechMastodonPost(post('New Linux kernel release is out')), true);
   assert.equal(isTechMastodonPost(post('My comic about a fennec fox')), false);
   assert.equal(isTechMastodonPost(post('Micro-fiction: she said daily prayers')), false);
   assert.equal(isTechMastodonPost(post('Hello world', ['opensource'])), true);
+  assert.equal(isTechMastodonPost(post('I love this app')), false);
+  assert.equal(isTechMastodonPost(post('AI is amazing')), false);
+  assert.equal(
+    isTechMastodonPost({ ...post('AI is amazing'), domain: 'fosstodon.org' }),
+    true
+  );
+  assert.equal(
+    isTechMastodonPost({ ...post('Nice sunset photo'), domain: 'fosstodon.org' }),
+    false
+  );
   const filtered = filterTechMastodonPosts([
-    post('AI models keep improving'), post('Cute cat photo'), post('Rust programming tips'),
+    post('AI chip designs keep improving'), post('Cute cat photo'), post('Rust programming tips'),
   ]);
   assert.equal(filtered.length, 2);
 });
@@ -825,4 +838,106 @@ test('canonicalStoryUrl strips scheme, www, utm, amp, trailing slash', () => {
     canonicalStoryUrl('https://example.com/a.html'),
     canonicalStoryUrl('https://www.example.com/a/')
   );
+});
+
+test('isFilteredTheme final retest: executor/IPA/Adobe/premium equivalents, legit survivors', () => {
+  const base = ghRepo('dev', 'tool', 10, 1);
+  for (const item of [
+    { ...base, title: 'dev/luna-executor', description: 'Roblox executor with lua scripts' },
+    { ...base, title: 'dev/wave', description: 'Best executor for Roblox, script hub included' },
+    { ...base, title: 'dev/hermes', description: 'Decrypt IPA files on device' },
+    { ...base, title: 'dev/hermes-decrypter', description: 'IPA decrypter tool' },
+    { ...base, title: 'dev/adobe-photoshop-2026', description: 'Free download full version' },
+    { ...base, title: 'dev/premiere-pro-crack', description: 'Adobe Premiere cracked' },
+    { ...base, title: 'dev/spotify-premium-mod', description: 'Premium unlocked' },
+    { ...base, title: 'dev/premium-app-downloader', description: 'Download premium apps free' },
+    { ...base, title: 'dev/windows-activator', description: 'KMS activator for Windows and Office' },
+    { ...base, title: 'dev/office-keygen', description: 'Microsoft Office keygen' },
+    { ...base, description: 'Cracked software free download' },
+  ]) assert.equal(isFilteredTheme(item), true, item.title + item.description);
+  for (const item of [
+    { ...base, title: 'dev/premium-ui-kit', description: 'Premium components' },
+    { ...base, title: 'dev/premium-app-template', description: 'Premium app template with UI kit' },
+    { ...base, title: 'dev/task-executor', description: 'Async task executor for Rust' },
+    { ...base, title: 'dev/adobe-photoshop-plugin', description: 'Photoshop plugin for batch export' },
+    { ...base, title: 'dev/windows-notes-app', description: 'A premium Windows app built with Rust' },
+    { ...base, title: 'dev/bundle-activator', description: 'OSGi bundle activator utilities' },
+    { ...base, description: 'Decrypt your own backups locally' },
+    { ...base, description: 'Password cracking research with hashcat' },
+  ]) assert.equal(isFilteredTheme(item), false, item.title + item.description);
+});
+
+test('collapseFarmedClusters final retest: varied first words, topic+language signature', () => {
+  // Live-cluster shape: descriptions differ in their first words (old
+  // single-fingerprint grouping never reached 3), names differ, but
+  // stars ~207 identical, created same 2 days, same language+topic.
+  const cluster = [207, 207, 208, 206].map((stars, i) => ({
+    ...ghRepo(`farm${i}`, `agent-thing-${i}`, stars, 2),
+    description: [
+      'Fast autonomous agents for your workflow',
+      'Build autonomous agents for any workflow',
+      'Simple autonomous agents for daily workflow',
+      'Modern autonomous agents for team workflow',
+    ][i],
+    language: 'Python',
+    topics: ['ai-agents'],
+  }));
+  const result = collapseFarmedClusters(cluster);
+  assert.equal(result.length, 2);
+  // Legit similars: same topic/language but stars far apart -> untouched.
+  const legit = [207, 900, 3000].map((stars, i) => ({
+    ...ghRepo(`real${i}`, `agent-lib-${i}`, stars, 2),
+    description: 'Agent library for Python developers',
+    language: 'Python',
+    topics: ['ai-agents'],
+  }));
+  assert.equal(collapseFarmedClusters(legit).length, 3);
+  // Same stars/topic/language but created months apart -> untouched.
+  const old = [207, 207, 207].map((stars, i) => ({
+    ...ghRepo(`old${i}`, `agent-old-${i}`, stars, 2 + i * 60),
+    description: 'Agent library for Python developers',
+    language: 'Python',
+    topics: ['ai-agents'],
+  }));
+  assert.equal(collapseFarmedClusters(old).length, 3);
+});
+
+test('findHnDiscussion final retest: looser distinctive match, generic overlap rejected', () => {
+  const sony = newsItem('s1', 'techcrunch', 2, {
+    title: 'Sony unveils a new PlayStation AI chip for consoles',
+    url: 'https://techcrunch.com/sony-chip/',
+  });
+  const hnSony = newsItem('hn-front:42', 'hackernews', 3, {
+    title: 'Sony launches PlayStation chip with AI upscaling',
+    url: 'https://example.com/sony',
+  });
+  assert.equal(findHnDiscussion(sony, [hnSony])?.id, 'hn-front:42');
+  // Generic-only overlap (brand + launch verb) is not the same story.
+  const iphone = newsItem('s2', 'verge', 2, {
+    title: 'Apple launches a new iPhone with a brighter display',
+    url: 'https://theverge.com/iphone/',
+  });
+  const hnMac = newsItem('hn-front:43', 'hackernews', 3, {
+    title: 'Apple launches a new MacBook with a faster chip',
+    url: 'https://example.com/macbook',
+  });
+  assert.equal(findHnDiscussion(iphone, [hnMac]), undefined);
+});
+
+test('selectTodaysTop5 dedupes same story from two sources by title similarity', () => {
+  const items = [
+    newsItem('tc-sony', 'techcrunch', 1, {
+      title: 'Sony unveils a new PlayStation AI chip for consoles',
+    }),
+    newsItem('vg-sony', 'verge', 1, {
+      title: 'Sony launches PlayStation chip with AI upscaling',
+    }),
+    newsItem('vb1', 'venturebeat', 2, { title: 'OpenAI releases a smaller reasoning model' }),
+    newsItem('tc2', 'techcrunch', 3, { title: 'Anthropic expands Claude to European teams' }),
+    newsItem('vg2', 'verge', 4, { title: 'Gemini arrives in Chrome for everyone' }),
+    newsItem('vb2', 'venturebeat', 5, { title: 'Nvidia data center revenue beats estimates' }),
+  ];
+  const top = selectTodaysTop5(items, NOW);
+  assert.equal(top.length, 5);
+  assert.equal(top.filter((i) => i.title.includes('Sony')).length, 1);
 });

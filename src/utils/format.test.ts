@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeGitHubDate,
   deduplicateByUrl,
+  formatClockTime,
   formatCompactNumber,
   formatRelativeTime,
   isCacheValid,
@@ -80,4 +81,15 @@ test('isCacheValid checks TTL expiration properly', () => {
 test('safeExternalUrl rejects javascript protocols', () => {
   assert.equal(safeExternalUrl('javascript:alert(1)'), '#');
   assert.equal(safeExternalUrl('https://github.com/google/material-components'), 'https://github.com/google/material-components');
+});
+
+test('formatClockTime is local time with GMT offset label, never UTC', () => {
+  // Jarvis final retest: "Updated 18:35" shown at 19:35 CET.
+  const ms = Date.UTC(2026, 11, 29, 18, 35);
+  assert.equal(formatClockTime(ms, 'Europe/Paris'), '19:35 GMT+1');
+  assert.equal(formatClockTime(ms, 'Africa/Tunis'), '19:35 GMT+1');
+  assert.equal(formatClockTime(ms, 'UTC'), '18:35 GMT+0');
+  // Default (no zone): device-local getters + offset label.
+  assert.match(formatClockTime(ms), /^\d{2}:\d{2} GMT[+-]\d{1,2}(:\d{2})?$/);
+  assert.equal(formatClockTime(0), '');
 });

@@ -486,7 +486,48 @@ export const FILTERED_THEME_KEYWORDS = [
   'premium free download',
   'bootloader unlock',
   'unlock bootloader',
+  // Jarvis final retest (29 Dec 2026): equivalents of the removed spam
+  // stayed — luna/wave Roblox executors, hermes IPA decrypter, Adobe
+  // piracy in Coding Tools, Premium repos in Android/Windows.
+  'luna executor',
+  'wave executor',
+  'solara executor',
+  'delta executor',
+  'fluxus executor',
+  'krnl executor',
+  'arceus x',
+  'script hub',
+  'aimbot',
+  'wallhack',
+  'cheat menu',
+  'mod menu',
+  'ipa dumper',
+  'dump ipa',
+  'keygen',
+  'preactivated',
+  'pre activated',
+  'kms activator',
+  'windows activator',
+  'office activator',
+  'microsoft activator',
+  'premium unlocked',
+  'unlocked premium',
+  'full version free download',
 ] as const;
+
+// Brands whose name + piracy bait (crack/premium/free download/year)
+// is a download-scam repo, not a tool for that brand. A plain
+// "adobe-photoshop-plugin" has no bait word and survives.
+const PIRACY_BAIT_BRANDS =
+  'adobe|photoshop|premiere|after effects|illustrator|lightroom|spotify|netflix|paramount|disney|hbo';
+const PIRACY_BAIT_WORDS =
+  'crack|cracked|keygen|activator|premium|free download|full version|pre ?activated|2025|2026|lifetime|gratis';
+// Microsoft/Windows/Office are also legit platforms, so they only count
+// with hard piracy bait — a "premium Windows app" survives, a
+// "windows activator / office crack" does not.
+const PLATFORM_BAIT_BRANDS = 'microsoft|windows|office';
+const PLATFORM_BAIT_WORDS =
+  'crack|cracked|keygen|activator|free download|full version|pre ?activated|lifetime';
 
 // Pattern rules that need word boundaries / context so legit tools survive:
 // - "-premium" name suffix (paramount-plus-premium piracy bait), but not
@@ -498,6 +539,31 @@ const FILTERED_THEME_PATTERNS: RegExp[] = [
   /\b(?:mod|hack|cheat|crack) premium\b/,
   /破解.{0,20}\b(?:premium|ipa|apk|app)\b/i,
   /\b(?:premium|ipa|apk|app)\b.{0,20}破解/i,
+  // "executor" in gaming/cheat context only — a Rust async task-executor
+  // or a workflow executor has none of these words and survives.
+  /\bexecutor\b[^.]{0,60}\b(?:roblox|lua|exploit|cheat|injector|aimbot|script hub|bypass)\b/,
+  /\b(?:roblox|lua|exploit|cheat|injector|aimbot|script hub)\b[^.]{0,60}\bexecutor\b/,
+  // IPA decrypt/dump in either order, any wording between (hermes:
+  // "decrypt IPA files", "IPA decrypter tool"). Decrypting your own
+  // backups mentions no IPA and survives.
+  /\bipa\b[^.]{0,40}\b(?:decrypt\w*|dump\w*)\b/,
+  /\b(?:decrypt\w*|dump\w*)\b[^.]{0,40}\bipa\b/,
+  // Brand + piracy bait, either order (adobe-photoshop-2026-crack,
+  // "Free download Adobe Premiere full version").
+  new RegExp(`\\b(?:${PIRACY_BAIT_BRANDS})\\b[^.]{0,50}\\b(?:${PIRACY_BAIT_WORDS})\\b`),
+  new RegExp(`\\b(?:${PIRACY_BAIT_WORDS})\\b[^.]{0,50}\\b(?:${PIRACY_BAIT_BRANDS})\\b`),
+  new RegExp(`\\b(?:${PLATFORM_BAIT_BRANDS})\\b[^.]{0,50}\\b(?:${PLATFORM_BAIT_WORDS})\\b`),
+  new RegExp(`\\b(?:${PLATFORM_BAIT_WORDS})\\b[^.]{0,50}\\b(?:${PLATFORM_BAIT_BRANDS})\\b`),
+  // "free download" of a paid thing, brand or not.
+  /\bfree download\b[^.]{0,40}\b(?:premium|full version|pro version|cracked|software|app|apk)\b/,
+  /\b(?:premium|full version|cracked)\b[^.]{0,40}\bfree download\b/,
+  // Cracked software (not password-cracking research: no app/apk/
+  // software/game/download word nearby there).
+  /\bcracked (?:app|apk|software|game|version|download|premium)\b/,
+  /\bdownload cracked\b/,
+  // Activator for paid software (OSGi bundle activators survive).
+  /\bactivator\b[^.]{0,40}\b(?:windows|office|microsoft|adobe|kms|license|premium)\b/,
+  /\b(?:windows|office|microsoft|adobe|kms)\b[^.]{0,40}\bactivator\b/,
 ];
 
 export function isFilteredTheme(
@@ -511,6 +577,20 @@ export function isFilteredTheme(
   // "-premium" suffix: check the repo name (title after owner/) in raw form.
   const repoName = item.title.split('/').pop()?.toLowerCase() ?? '';
   if (/-premium$/.test(repoName)) return true;
+  // "premium" as a name token with download/app bait anywhere
+  // (premium-app-downloader, spotify-premium-mod, premium-apk-store).
+  // Legit naming (premium-ui-kit, premium-theme, premium-components)
+  // has no bait word and survives; a template/kit/theme/component
+  // repo is exempt unless it also says mod/crack/download.
+  const nameTokens = repoName.split(/[-_]+/).filter(Boolean);
+  if (nameTokens.includes('premium')) {
+    const hardBait = /\b(?:mod|hack|cheat|crack\w*|download\w*|apk|unlocked|free)\b/.test(haystack);
+    const softBait = /\b(?:app|android|windows|pro|unlock\w*)\b/.test(haystack);
+    const legitShape = /\b(?:ui|kit|theme|template|component\w*|design|icon\w*)\b/.test(haystack);
+    if (hardBait || (softBait && !legitShape)) return true;
+  }
+  // "cracked" / "keygen" as name tokens are piracy bait on their own.
+  if (nameTokens.includes('cracked') || nameTokens.includes('keygen')) return true;
   const lowerRaw = raw.toLowerCase();
   return FILTERED_THEME_PATTERNS.some((pattern) => pattern.test(lowerRaw));
 }
@@ -559,15 +639,24 @@ export function dedupeReposByName(items: FeedItem[]): FeedItem[] {
 }
 
 
-// Star-farmed clusters (Jarvis audit Lot 1): near-identical repos across
-// owners with similar stars and age (e.g. ~207-star 2-day-old agent repos
-// with templated names/descriptions). Fingerprint = normalized description
-// (digits/punctuation stripped, first 8 words) or name stem (name minus
-// trailing numbers/version/copy suffixes). A cluster only collapses when
-// members also look farmed: created within 7 days of each other, stars
-// within 2x, and at least 3 members — legit similar projects (different
-// ages/stars, or just a pair) are untouched. Keep the deterministic winner
-// (compareRepoCopies) plus at most one more.
+// Star-farmed clusters (Jarvis audit Lot 1, loosened after his final
+// retest 29 Dec 2026): near-identical repos across owners with similar
+// stars and age (e.g. ~207-star 2-day-old agent repos). The first version
+// grouped by ONE fingerprint (description first-8-words OR name stem) and
+// never fired on the live cluster: templated descriptions that differ in
+// their first words landed in different groups, so no group reached 3.
+// Now repos are union-find linked by ANY similarity signal, and a link
+// also needs the farmed signature: different owners, created within
+// 14 days, stars within 15% (identical stars included), at least
+// 50 stars. Signals, strongest first:
+//  - same description fingerprint (first 8 significant words)
+//  - description token Jaccard >= 0.5
+//  - same name stem, or name-token Jaccard >= 0.5 with a shared token
+//  - same language + a shared topic, but only with stars within 5% and
+//    creation within 3 days (the tightest farmed signature; legit
+//    same-topic repos rarely match stars AND birthday that closely)
+// A component collapses only with >= 3 members from >= 3 owners; the
+// deterministic winner (compareRepoCopies) plus at most one more stay.
 function repoNameStem(title: string): string {
   const name = (title.split('/').pop() ?? '').toLowerCase();
   return name
@@ -576,42 +665,117 @@ function repoNameStem(title: string): string {
     .replace(/[-_]+/g, '-');
 }
 
-function descriptionFingerprint(description: string): string {
-  const words = description
+function descriptionWords(description: string): string[] {
+  return description
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fff ]+/g, ' ')
     .split(/\s+/)
     .filter((w) => w.length > 2 && !/^\d+$/.test(w));
-  return words.slice(0, 8).join(' ');
+}
+
+function descriptionFingerprint(description: string): string {
+  return descriptionWords(description).slice(0, 8).join(' ');
+}
+
+function jaccard(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const t of a) if (b.has(t)) shared += 1;
+  return shared / (a.size + b.size - shared);
+}
+
+interface ClusterSignals {
+  fingerprint: string;
+  descTokens: Set<string>;
+  stem: string;
+  nameTokens: Set<string>;
+  language: string;
+  topics: Set<string>;
+}
+
+function clusterSignals(item: FeedItem): ClusterSignals {
+  const stem = repoNameStem(item.title);
+  return {
+    fingerprint: descriptionFingerprint(item.description ?? ''),
+    descTokens: new Set(descriptionWords(item.description ?? '')),
+    stem,
+    nameTokens: new Set(stem.split('-').filter((t) => t.length > 2)),
+    language: (item.language ?? '').toLowerCase(),
+    topics: new Set((item.topics ?? []).map((t) => t.toLowerCase())),
+  };
+}
+
+function farmedPair(a: FeedItem, b: FeedItem, sa: ClusterSignals, sb: ClusterSignals): boolean {
+  const ownerA = (a.ownerLogin ?? '').toLowerCase();
+  const ownerB = (b.ownerLogin ?? '').toLowerCase();
+  if (!ownerA || !ownerB || ownerA === ownerB) return false;
+  if (!a.createdAt || !b.createdAt) return false;
+  const ageDiffDays = Math.abs(a.createdAt - b.createdAt) / 86_400_000;
+  if (ageDiffDays > 14) return false;
+  const starsA = a.stars ?? 0;
+  const starsB = b.stars ?? 0;
+  if (Math.min(starsA, starsB) < 50) return false;
+  const starRatio = Math.max(starsA, starsB) / Math.max(1, Math.min(starsA, starsB));
+  if (starRatio > 1.15) return false;
+
+  if (
+    sa.fingerprint.split(' ').length >= 5 &&
+    sa.fingerprint === sb.fingerprint
+  )
+    return true;
+  if (sa.descTokens.size >= 5 && sb.descTokens.size >= 5 && jaccard(sa.descTokens, sb.descTokens) >= 0.5)
+    return true;
+  if (sa.stem.length >= 6 && sa.stem === sb.stem) return true;
+  if (sa.nameTokens.size >= 2 && sb.nameTokens.size >= 2 && jaccard(sa.nameTokens, sb.nameTokens) >= 0.5)
+    return true;
+  // Weakest signal, tightest signature: same language + shared topic,
+  // stars within 5%, created within 3 days.
+  if (
+    starRatio <= 1.05 &&
+    ageDiffDays <= 3 &&
+    sa.language &&
+    sa.language === sb.language &&
+    [...sa.topics].some((t) => sb.topics.has(t))
+  )
+    return true;
+  return false;
 }
 
 export function collapseFarmedClusters(
   items: FeedItem[],
   maxPerCluster: number = 2
 ): FeedItem[] {
-  const groups = new Map<string, FeedItem[]>();
-  for (const item of items) {
-    const fp = descriptionFingerprint(item.description ?? '');
-    const stem = repoNameStem(item.title);
-    const key = fp.split(' ').length >= 5 ? `d:${fp}` : stem.length >= 6 ? `n:${stem}` : '';
-    if (!key) continue;
-    const group = groups.get(key) ?? [];
-    group.push(item);
-    groups.set(key, group);
+  const signals = items.map(clusterSignals);
+  const parent = items.map((_, i) => i);
+  const find = (i: number): number => {
+    let root = i;
+    while (parent[root] !== root) root = parent[root];
+    while (parent[i] !== root) {
+      const next = parent[i];
+      parent[i] = root;
+      i = next;
+    }
+    return root;
+  };
+  for (let i = 0; i < items.length; i += 1) {
+    for (let j = i + 1; j < items.length; j += 1) {
+      if (farmedPair(items[i], items[j], signals[i], signals[j])) {
+        parent[find(i)] = find(j);
+      }
+    }
   }
+  const components = new Map<number, FeedItem[]>();
+  items.forEach((item, i) => {
+    const root = find(i);
+    const group = components.get(root) ?? [];
+    group.push(item);
+    components.set(root, group);
+  });
   const dropped = new Set<FeedItem>();
-  for (const group of groups.values()) {
+  for (const group of components.values()) {
     if (group.length < 3) continue;
     const owners = new Set(group.map((i) => (i.ownerLogin ?? '').toLowerCase()));
     if (owners.size < 3) continue; // same-owner handled by per-owner cap
-    const created = group.map((i) => i.createdAt ?? 0).filter(Boolean);
-    const stars = group.map((i) => i.stars ?? 0);
-    const ageSpreadDays =
-      created.length === group.length
-        ? (Math.max(...created) - Math.min(...created)) / 86_400_000
-        : Infinity;
-    const starRatio = Math.max(...stars) / Math.max(1, Math.min(...stars));
-    if (ageSpreadDays > 7 || starRatio > 2) continue;
     const ranked = [...group].sort(compareRepoCopies);
     for (const loser of ranked.slice(maxPerCluster)) dropped.add(loser);
   }
@@ -720,35 +884,52 @@ export function filterTechHashtags(
 }
 
 
-// Mastodon tech relevance (Jarvis audit Lot 1): general trends were ~3/10
-// tech (comics, micro-fiction, fennec fox). A post counts as tech when a
-// tech hashtag or keyword appears in its text/tags. Word-boundary matching
-// for short keywords so "ai" doesn't match "said"/"daily".
+// Mastodon tech relevance (Jarvis audit Lot 1, tightened after his final
+// retest: still ~4/10 non-tech). One weak keyword ("app", "tech") used
+// to pass a post. Now a post needs a real signal:
+//  - a tech hashtag, OR
+//  - at least 2 distinct tech keywords in the text, OR
+//  - a fosstodon (tech instance) author plus 1 tech keyword.
+// Keywords are counted in the post text only (not the display name).
+// Word-boundary matching for short keywords so "ai" doesn't match
+// "said"/"daily".
 export const TECH_POST_KEYWORDS = [
   'ai', 'llm', 'chatgpt', 'openai', 'anthropic', 'claude', 'gemini',
-  'machine learning', 'open source', 'opensource', 'linux', 'android',
+  'machine learning', 'artificial intelligence', 'neural network',
+  'open source', 'opensource', 'linux', 'kernel', 'android',
   'iphone', 'ios', 'windows', 'macos', 'programming', 'coding', 'developer',
   'software', 'github', 'javascript', 'typescript', 'python', 'rust',
-  'kotlin', 'cybersecurity', 'infosec', 'privacy', 'encryption', 'fediverse',
-  'mastodon', 'pixelfed', 'libreoffice', 'signal', 'tor', 'browser',
-  'database', 'cloud', 'docker', 'kubernetes', 'api', 'app', 'tech',
-  'technology', 'computer', 'smartphone', 'gadget', 'robot', 'chip',
-  'semiconductor', 'startup', 'internet', 'website', 'server', 'code',
+  'kotlin', 'golang', 'cybersecurity', 'infosec', 'privacy', 'encryption',
+  'fediverse', 'mastodon', 'pixelfed', 'libreoffice', 'signal', 'browser',
+  'database', 'cloud', 'docker', 'kubernetes', 'api', 'computer',
+  'smartphone', 'robot', 'chip', 'gpu', 'cpu', 'semiconductor', 'server',
+  'code', 'data center', 'self hosting', 'self-hosting', 'homelab',
 ] as const;
 
+export function techKeywordHits(text: string): number {
+  const haystack = ` ${text
+    .toLowerCase()
+    .replace(/[^a-z0-9# -]+/g, ' ')} `;
+  let hits = 0;
+  for (const keyword of TECH_POST_KEYWORDS) {
+    const found = keyword.includes(' ') || keyword.includes('-')
+      ? haystack.includes(keyword)
+      : new RegExp(`(^|[ #])${keyword}([ .,!?:;-]|$)`).test(haystack);
+    if (found) hits += 1;
+  }
+  return hits;
+}
+
 export function isTechMastodonPost(
-  item: Pick<FeedItem, 'title' | 'description' | 'topics' | 'subLabel'>
+  item: Pick<FeedItem, 'title' | 'description' | 'topics' | 'subLabel' | 'domain'>
 ): boolean {
   if ((item.topics ?? []).some((t) => isTechHashtag(t))) return true;
-  const haystack = ` ${[item.title, item.description, item.subLabel ?? '']
-    .join(' ')
-    .toLowerCase()
-    .replace(/[^a-z0-9# ]+/g, ' ')} `;
-  return TECH_POST_KEYWORDS.some((keyword) =>
-    keyword.includes(' ')
-      ? haystack.includes(` ${keyword} `) || haystack.includes(keyword)
-      : new RegExp(`(^|[ #])${keyword}([ .,!?:;]|$)`).test(haystack)
-  );
+  const hits = techKeywordHits(item.description ?? '');
+  if (hits >= 2) return true;
+  const fromTechInstance =
+    (item.domain ?? '').toLowerCase().endsWith('fosstodon.org') ||
+    (item.subLabel ?? '').toLowerCase().includes('fosstodon.org');
+  return fromTechInstance && hits >= 1;
 }
 
 export function filterTechMastodonPosts(items: FeedItem[], maxPosts: number = 10): FeedItem[] {
@@ -833,14 +1014,21 @@ export function selectTodaysTop5(
   );
   const seenUrls = new Set<string>();
   const seenTitles = new Set<string>();
+  const keptTitles: string[] = [];
   const distinct = items.filter((item) => {
     const urlKey = normalizeUrl(item.url);
     const titleKey = normalizedTitleKey(item.title);
     if ((urlKey && seenUrls.has(urlKey)) || (titleKey && seenTitles.has(titleKey))) {
       return false;
     }
+    // Same story from two sources under different headlines (Sony at
+    // #1 and #4, Jarvis final retest): dedupe by title similarity too.
+    if (keptTitles.some((kept) => titlesLikelySameStory(item.title, kept))) {
+      return false;
+    }
     if (urlKey) seenUrls.add(urlKey);
     if (titleKey) seenTitles.add(titleKey);
+    keptTitles.push(item.title);
     return true;
   });
   if (distinct.length < count) return [];
@@ -906,12 +1094,86 @@ const TITLE_STOPWORDS = new Set([
   'your', 'we', 'they', 'he', 'she', 'his', 'her', 'their', 'our',
 ]);
 
+// Headline verbs publishers and HN submitters swap freely; canonicalise
+// so "Sony unveils…" matches "Sony launches…" (Jarvis final retest).
+const TITLE_SYNONYMS: Record<string, string> = {
+  unveil: 'launch', unveils: 'launch', unveiled: 'launch',
+  launch: 'launch', launches: 'launch', launched: 'launch',
+  announce: 'launch', announces: 'launch', announced: 'launch',
+  release: 'launch', releases: 'launch', released: 'launch',
+  reveal: 'show', reveals: 'show', revealed: 'show',
+  show: 'show', shows: 'show', showed: 'show',
+  leak: 'leak', leaks: 'leak', leaked: 'leak',
+};
+
+function normalizeTitleToken(token: string): string {
+  const synonym = TITLE_SYNONYMS[token];
+  if (synonym) return synonym;
+  // Light stemming: models->model, chips->chip, studies->study.
+  if (token.length > 4 && token.endsWith('ies')) return `${token.slice(0, -3)}y`;
+  if (token.length > 3 && token.endsWith('s') && !token.endsWith('ss')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
 /** Significant title tokens for similarity matching (stopwords removed). */
 export function titleTokens(title: string): Set<string> {
   return new Set(
     normalizedTitleKey(title)
       .split(' ')
       .filter((t) => t.length > 1 && !TITLE_STOPWORDS.has(t))
+      .map(normalizeTitleToken)
+      .filter((t) => !TITLE_STOPWORDS.has(t))
+  );
+}
+
+// Tokens too common in tech headlines to prove two stories are the same:
+// "Apple launches…" vs "Apple launches…" (iPhone vs MacBook) shares only
+// generic tokens and must not match.
+const GENERIC_TITLE_TOKENS = new Set([
+  'google', 'apple', 'microsoft', 'meta', 'amazon', 'openai', 'anthropic',
+  'ai', 'model', 'launch', 'show', 'update', 'app', 'software', 'company',
+  'user', 'data', 'tech', 'technology', 'phone', 'chip', 'feature',
+  'version', 'report', 'plan', 'world', 'first', 'big', 'free', 'online',
+  'service', 'platform', 'tool', 'system', 'device', 'product', 'market',
+]);
+
+export interface TitleMatch {
+  score: number;
+  shared: number;
+  sharedDistinctive: number;
+}
+
+export function titleMatch(a: string, b: string): TitleMatch {
+  const ta = titleTokens(a);
+  const tb = titleTokens(b);
+  if (ta.size === 0 || tb.size === 0) return { score: 0, shared: 0, sharedDistinctive: 0 };
+  let shared = 0;
+  let sharedDistinctive = 0;
+  for (const t of ta) {
+    if (!tb.has(t)) continue;
+    shared += 1;
+    if (!GENERIC_TITLE_TOKENS.has(t)) sharedDistinctive += 1;
+  }
+  if (shared < 2) return { score: 0, shared, sharedDistinctive };
+  const jaccard = shared / (ta.size + tb.size - shared);
+  const containment = shared / Math.min(ta.size, tb.size);
+  return { score: Math.max(jaccard, containment * 0.9), shared, sharedDistinctive };
+}
+
+/**
+ * Same story under different headlines: similarity >= 0.45 with at
+ * least one distinctive shared token (Gemini, Sony, PlayStation…), or
+ * >= 2 distinctive tokens at lower similarity. Generic-only overlap
+ * (brand + launch verb) never counts.
+ */
+export function titlesLikelySameStory(a: string, b: string): boolean {
+  const match = titleMatch(a, b);
+  if (match.sharedDistinctive === 0) return false;
+  return (
+    match.score >= 0.45 ||
+    (match.sharedDistinctive >= 2 && match.score >= 0.3)
   );
 }
 
@@ -921,15 +1183,7 @@ export function titleTokens(title: string): Set<string> {
  * new model" while unrelated stories sharing a word or two do not.
  */
 export function titleSimilarity(a: string, b: string): number {
-  const ta = titleTokens(a);
-  const tb = titleTokens(b);
-  if (ta.size === 0 || tb.size === 0) return 0;
-  let shared = 0;
-  for (const t of ta) if (tb.has(t)) shared += 1;
-  if (shared < 2) return 0;
-  const jaccard = shared / (ta.size + tb.size - shared);
-  const containment = shared / Math.min(ta.size, tb.size);
-  return Math.max(jaccard, containment * 0.9);
+  return titleMatch(a, b).score;
 }
 
 /** Canonical URL key for cross-source matching (scheme/www/amp/utm off). */
@@ -958,16 +1212,21 @@ export function findHnDiscussion(
     ? candidates.find((hn) => canonicalStoryUrl(hn.url) === urlKey)
     : undefined;
   if (byUrl) return byUrl;
+  // Loosened after Jarvis's final retest (still 1/60 at 0.55): same-story
+  // rule is >= 0.45 with a distinctive shared token, or 2+ distinctive
+  // tokens at >= 0.3 — generic brand+verb overlap never matches. The
+  // pool already includes Social front-page HN items (App hnPool).
   let best: FeedItem | undefined;
   let bestScore = 0;
   for (const hn of candidates) {
+    if (!titlesLikelySameStory(item.title, hn.title)) continue;
     const score = titleSimilarity(item.title, hn.title);
     if (score > bestScore) {
       bestScore = score;
       best = hn;
     }
   }
-  return bestScore >= 0.55 ? best : undefined;
+  return best;
 }
 
 export function combineAiNews(itemLists: FeedItem[][]): FeedItem[] {
@@ -1180,11 +1439,16 @@ export async function fetchSocialTrends(): Promise<FeedResult> {
   })();
 
   const mastodonStatusesTask = (async (): Promise<FeedItem[]> => {
+    // Fetch well past the 10 shown: the tightened tech filter (hashtag
+    // or 2+ keywords or fosstodon+1) drops more, so candidates must
+    // over-supply to still fill the section.
     const urls = [
-      'https://fosstodon.org/api/v1/trends/statuses?limit=20',
-      'https://mastodon.social/api/v1/trends/statuses?limit=20',
-      'https://fosstodon.org/api/v1/timelines/tag/opensource?limit=10',
-      'https://fosstodon.org/api/v1/timelines/tag/ai?limit=10',
+      'https://fosstodon.org/api/v1/trends/statuses?limit=40',
+      'https://mastodon.social/api/v1/trends/statuses?limit=40',
+      'https://fosstodon.org/api/v1/timelines/tag/opensource?limit=20',
+      'https://fosstodon.org/api/v1/timelines/tag/ai?limit=20',
+      'https://fosstodon.org/api/v1/timelines/tag/linux?limit=20',
+      'https://fosstodon.org/api/v1/timelines/tag/programming?limit=20',
     ];
     const settled = await Promise.allSettled(
       urls.map((url) => fetchMastodonJson<MastodonStatusResponse[]>(url))

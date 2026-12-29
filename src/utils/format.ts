@@ -63,16 +63,39 @@ export function formatRelativeTime(timestampMs: number, nowMs: number = Date.now
   return `${diffYears}y ago`;
 }
 
-export function formatClockTime(timestampMs: number): string {
+/**
+ * 24h HH:MM in the viewer's local time, with the GMT offset labelled
+ * ("19:35 GMT+1") so it can never be mistaken for UTC — Jarvis's final
+ * retest saw "Updated 18:35" at 19:35 CET with no label.
+ *
+ * Local getters, not Intl timezone resolution: some embedded WebViews
+ * resolve Intl to UTC even when the device clock is local, which is
+ * exactly the off-by-one-hour he saw. getHours()/getTimezoneOffset()
+ * always agree with the device clock. `timeZone` is only for tests.
+ */
+export function formatClockTime(timestampMs: number, timeZone?: string): string {
   if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '';
-  // Explicitly the viewer's local timezone (Africa/Tunis for AHMED),
-  // 24h HH:MM — never UTC (Jarvis audit Lot 2).
-  return new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  }).format(new Date(timestampMs));
+  const date = new Date(timestampMs);
+  if (timeZone) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone,
+      timeZoneName: 'shortOffset',
+    }).formatToParts(date);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+    return `${get('hour')}:${get('minute')} ${get('timeZoneName')}`;
+  }
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const offsetMin = -date.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMin);
+  const offsetHours = Math.floor(abs / 60);
+  const offsetMins = abs % 60;
+  const offset = `GMT${sign}${offsetHours}${offsetMins ? `:${String(offsetMins).padStart(2, '0')}` : ''}`;
+  return `${hh}:${mm} ${offset}`;
 }
 
 export function normalizeUrl(rawUrl: string): string {

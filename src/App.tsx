@@ -388,7 +388,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--text)]">
-      <SplashScreen />
+      <SplashScreen ready={Boolean(currentFeed)} />
       <Header
         activeTab={activeTab}
         onSelectTab={setActiveTab}

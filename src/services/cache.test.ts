@@ -103,7 +103,7 @@ test('resolveFeedFallback: rate-limited refresh keeps cached results with banner
   const display = resolveFeedFallback(cached, failed);
   assert.equal(display.items.length, 28);
   assert.equal(display.fetchedAt, cached.fetchedAt);
-  assert.match(display.errors[0].message, /^Showing cached results · GitHub limit resets \d{2}:\d{2}$/);
+  assert.match(display.errors[0].message, /^Showing cached results · GitHub limit resets \d{2}:\d{2} GMT[+-]\d{1,2}(:\d{2})?$/);
   assert.equal(display.errors[0].isRateLimit, true);
 });
 
