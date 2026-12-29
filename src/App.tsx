@@ -282,6 +282,13 @@ export default function App() {
     return pool;
   }, [feedState]);
 
+  // Top 5 stories don't repeat verbatim in the feed below (Jarvis Lot 1).
+  const displayItems = useMemo(() => {
+    if (todaysTop5.length === 0) return filteredItems;
+    const topIds = new Set(todaysTop5.map((i) => i.id));
+    return filteredItems.filter((item) => !topIds.has(item.id));
+  }, [filteredItems, todaysTop5]);
+
   const totalCount =
     (currentFeed?.items.length ?? 0) +
     (activeTab === 'social' ? currentFeed?.mastodonPosts?.length ?? 0 : 0);
@@ -420,12 +427,12 @@ export default function App() {
             </div>
           )}
 
-          {!isLoading && filteredItems.length > 0 && (
+          {!isLoading && displayItems.length > 0 && (
             <div
               data-testid="feed-grid"
-              className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
+              className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3"
             >
-              {filteredItems.map((item, idx) => (
+              {displayItems.map((item, idx) => (
                 <FeedCard
                   key={item.id}
                   item={item}

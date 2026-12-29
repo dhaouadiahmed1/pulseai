@@ -1,7 +1,7 @@
 export function SkeletonGrid({ count = 6 }: { count?: number }) {
   return (
     <div
-      className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
+      className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3"
       aria-label="Loading feed"
       aria-busy="true"
     >
@@ -13,7 +13,7 @@ export function SkeletonGrid({ count = 6 }: { count?: number }) {
           }`}
         >
           {index === 0 && (
-            <div className="aspect-video w-full rounded-xl bg-[var(--surface-2)]" />
+            <div className="aspect-video max-h-72 w-full rounded-xl bg-[var(--surface-2)] sm:max-h-80" />
           )}
           <div className="min-w-0 flex-1">
             <div className="h-4 w-32 rounded bg-[var(--border)]" />

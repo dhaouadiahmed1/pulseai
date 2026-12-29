@@ -58,7 +58,7 @@ export function MastodonPostsSection({ posts, nowMs }: MastodonPostsSectionProps
       </div>
       <div
         data-testid="mastodon-grid"
-        className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
+        className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3"
       >
         {posts.map((post, idx) => (
           <FeedCard key={post.id} item={post} index={idx} nowMs={nowMs} />

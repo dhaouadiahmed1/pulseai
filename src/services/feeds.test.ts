@@ -25,6 +25,11 @@ import {
   selectTodaysTop5,
   findHnDiscussion,
   hnDiscussionUrl,
+  collapseFarmedClusters,
+  isTechMastodonPost,
+  filterTechMastodonPosts,
+  mergeTechHashtags,
+  isAiTechRelevant,
 } from './feeds';
 import type { FeedItem } from '../types';
 
@@ -642,7 +647,7 @@ test('selectTodaysTop5 mixes sources, prefers recent + HN engagement, dedupes', 
     newsItem('vg1', 'verge', 5),
     newsItem('vb1', 'venturebeat', 6),
     // Older but heavily discussed on HN: engagement lifts it into the 5.
-    newsItem('hn1', 'hackernews', 20, { points: 400, comments: 300 }),
+    newsItem('hn1', 'hackernews', 20, { points: 400, comments: 300, title: 'New AI model beats benchmarks' }),
     // Same story as tc1 under a tracking URL: deduped away.
     { ...newsItem('dup', 'verge', 0), title: 'Story tc1', url: 'https://example.com/tc1?utm_source=x' },
     newsItem('old', 'verge', 96),
@@ -681,4 +686,80 @@ test('findHnDiscussion matches by URL or title, builds discussion URL', () => {
   assert.equal(findHnDiscussion(story, []), undefined);
   assert.equal(findHnDiscussion(hnByUrl, [hnByTitle]), undefined);
   assert.equal(hnDiscussionUrl(hnByUrl), 'https://news.ycombinator.com/item?id=12345');
+});
+
+test('isFilteredTheme Lot 1: spam/piracy/jailbreak variants, legit survivors', () => {
+  const base = ghRepo('dev', 'tool', 10, 1);
+  for (const item of [
+    { ...base, title: 'dev/windows-破甲-tool' },
+    { ...base, title: 'dev/roblox-executor' },
+    { ...base, description: 'Best script executor for games' },
+    { ...base, title: 'dev/ipa-decrypter' },
+    { ...base, title: 'dev/paramount-plus-premium' },
+    { ...base, description: 'Download premium apk free' },
+    { ...base, title: 'dev/mod-apk-store' },
+    { ...base, description: 'Quest 3 bootloader unlock guide' },
+    { ...base, description: '破解 premium app' },
+  ]) assert.equal(isFilteredTheme(item), true, item.title + item.description);
+  for (const item of [
+    { ...base, title: 'dev/premium-ui-kit', description: 'Premium components' },
+    { ...base, title: 'dev/task-executor', description: 'Async task executor for Rust' },
+    { ...base, description: 'Decrypt your own backups locally' },
+    { ...base, description: '破解难题的算法笔记' },
+  ]) assert.equal(isFilteredTheme(item), false, item.title + item.description);
+});
+
+test('collapseFarmedClusters collapses templated cluster, keeps legit similars', () => {
+  const desc = 'Autonomous AI agent framework for building multi agent workflows fast';
+  const farmed = [207, 205, 210, 208].map((stars, i) => ({
+    ...ghRepo(`farm${i}`, `agent-framework-${i}`, stars, 2),
+    description: desc,
+  }));
+  const legit = { ...ghRepo('real', 'agent-lib', 5000, 300), description: 'Agent library' };
+  const result = collapseFarmedClusters([...farmed, legit]);
+  assert.equal(result.filter((i) => i.title.startsWith('farm')).length, 2);
+  assert.ok(result.some((i) => i.title === 'real/agent-lib'));
+  // Pair only, or wide age/star spread: untouched.
+  assert.equal(collapseFarmedClusters(farmed.slice(0, 2)).length, 2);
+  const spread = farmed.map((f, i) => ({ ...f, createdAt: NOW - (2 + i * 30) * DAY, stars: 200 * (i + 1) }));
+  assert.equal(collapseFarmedClusters(spread).length, 4);
+});
+
+test('Mastodon tech post filter drops comics/fiction, keeps tech', () => {
+  const post = (description: string, topics: string[] = []): FeedItem => ({
+    id: description, title: 'User', url: `https://example.com/${description.length}`,
+    source: 'mastodon', sourceLabel: 'Mastodon', description,
+    publishedAt: NOW, points: 100, topics,
+  });
+  assert.equal(isTechMastodonPost(post('New Linux kernel release is out')), true);
+  assert.equal(isTechMastodonPost(post('My comic about a fennec fox')), false);
+  assert.equal(isTechMastodonPost(post('Micro-fiction: she said daily prayers')), false);
+  assert.equal(isTechMastodonPost(post('Hello world', ['opensource'])), true);
+  const filtered = filterTechMastodonPosts([
+    post('AI models keep improving'), post('Cute cat photo'), post('Rust programming tips'),
+  ]);
+  assert.equal(filtered.length, 2);
+});
+
+test('mergeTechHashtags supplements trending with curated by uses, dedupes', () => {
+  const tag = (name: string, uses: number) => ({ name, url: `https://mastodon.social/tags/${name}`, uses });
+  const merged = mergeTechHashtags([tag('Citrix', 50)], [tag('AI', 988), tag('Linux', 453), tag('citrix', 10)]);
+  assert.deepEqual(merged.map((t) => t.name), ['Citrix', 'AI', 'Linux']);
+});
+
+test('selectTodaysTop5 excludes >48h and off-topic HN; relevance check', () => {
+  assert.equal(isAiTechRelevant({ title: 'US airstrikes in Cuba', description: '' }), false);
+  assert.equal(isAiTechRelevant({ title: 'New AI chip from Nvidia', description: '' }), true);
+  const items = [
+    newsItem('tc1', 'techcrunch', 1), newsItem('tc2', 'techcrunch', 2),
+    newsItem('vg1', 'verge', 3), newsItem('vb1', 'venturebeat', 4),
+    newsItem('hn-off', 'hackernews', 5, { points: 900, comments: 800, title: 'US airstrikes in Cuba' }),
+    newsItem('hn-ai', 'hackernews', 6, { points: 100, comments: 50, title: 'Open source LLM released' }),
+    newsItem('stale', 'verge', 72),
+  ];
+  const top = selectTodaysTop5(items, NOW);
+  assert.equal(top.length, 5);
+  assert.ok(!top.some((i) => i.id === 'hn-off'));
+  assert.ok(!top.some((i) => i.id === 'stale'));
+  assert.ok(top.some((i) => i.id === 'hn-ai'));
 });

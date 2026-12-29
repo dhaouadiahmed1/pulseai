@@ -114,11 +114,13 @@ interface MastodonStatusResponse {
   favourites_count?: number;
   reblogs_count?: number;
   replies_count?: number;
+  tags?: Array<{ name?: string }>;
   account?: {
     display_name?: string;
     acct?: string;
     username?: string;
     avatar_static?: string;
+    note?: string;
   };
 }
 
@@ -365,6 +367,10 @@ export function parseMastodonStatuses(statuses: MastodonStatusResponse[]): FeedI
       comments: typeof status.replies_count === 'number' ? status.replies_count : 0,
       ownerAvatar: avatar !== '#' ? avatar : undefined,
       ownerLogin: displayName,
+      topics: (status.tags ?? [])
+        .map((t) => (t.name ?? '').trim())
+        .filter(Boolean)
+        .slice(0, 6),
       domain: extractDomain(url),
     });
   }
@@ -461,16 +467,47 @@ export const FILTERED_THEME_KEYWORDS = [
   'bypass restrictions',
   'no restrictions',
   'abliterated',
+  // Jarvis audit Lot 1 (29 Dec 2026): spam/piracy repos that slipped past.
+  '破甲', // Chinese "jailbreak" (Windows category)
+  'roblox executor',
+  'script executor',
+  'ipa decrypter',
+  'ipa decrypt',
+  'decrypt ipa',
+  'premium apk',
+  'mod apk',
+  'cracked apk',
+  'free premium',
+  'premium free download',
+  'bootloader unlock',
+  'unlock bootloader',
 ] as const;
+
+// Pattern rules that need word boundaries / context so legit tools survive:
+// - "-premium" name suffix (paramount-plus-premium piracy bait), but not
+//   e.g. "premium-ui-kit" (premium first, a legit naming style).
+// - 破解 (crack) only with app/premium/ipa context, not alone.
+// - "executor" only in roblox/script context (handled by phrases above).
+const FILTERED_THEME_PATTERNS: RegExp[] = [
+  /\bpremium (?:mod|hack|cheat|crack)\b/,
+  /\b(?:mod|hack|cheat|crack) premium\b/,
+  /破解.{0,20}\b(?:premium|ipa|apk|app)\b/i,
+  /\b(?:premium|ipa|apk|app)\b.{0,20}破解/i,
+];
 
 export function isFilteredTheme(
   item: Pick<FeedItem, 'title' | 'description' | 'topics'>
 ): boolean {
-  const haystack = [item.title, item.description, ...(item.topics ?? [])]
-    .join(' ')
-    .toLowerCase()
-    .replace(/[-_]+/g, ' ');
-  return FILTERED_THEME_KEYWORDS.some((keyword) => haystack.includes(keyword));
+  const raw = [item.title, item.description, ...(item.topics ?? [])].join(' ');
+  const haystack = raw.toLowerCase().replace(/[-_]+/g, ' ');
+  if (FILTERED_THEME_KEYWORDS.some((keyword) => haystack.includes(keyword))) {
+    return true;
+  }
+  // "-premium" suffix: check the repo name (title after owner/) in raw form.
+  const repoName = item.title.split('/').pop()?.toLowerCase() ?? '';
+  if (/-premium$/.test(repoName)) return true;
+  const lowerRaw = raw.toLowerCase();
+  return FILTERED_THEME_PATTERNS.some((pattern) => pattern.test(lowerRaw));
 }
 
 // Copies of the same repo under different accounts (e.g. blood-lang
@@ -516,6 +553,66 @@ export function dedupeReposByName(items: FeedItem[]): FeedItem[] {
   return result;
 }
 
+
+// Star-farmed clusters (Jarvis audit Lot 1): near-identical repos across
+// owners with similar stars and age (e.g. ~207-star 2-day-old agent repos
+// with templated names/descriptions). Fingerprint = normalized description
+// (digits/punctuation stripped, first 8 words) or name stem (name minus
+// trailing numbers/version/copy suffixes). A cluster only collapses when
+// members also look farmed: created within 7 days of each other, stars
+// within 2x, and at least 3 members — legit similar projects (different
+// ages/stars, or just a pair) are untouched. Keep the deterministic winner
+// (compareRepoCopies) plus at most one more.
+function repoNameStem(title: string): string {
+  const name = (title.split('/').pop() ?? '').toLowerCase();
+  return name
+    .replace(/[-_](?:v?\d+(?:\.\d+)*|copy|clone|fork|new|pro|plus|ai|app|tool|kit)$/g, '')
+    .replace(/\d+$/g, '')
+    .replace(/[-_]+/g, '-');
+}
+
+function descriptionFingerprint(description: string): string {
+  const words = description
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fff ]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !/^\d+$/.test(w));
+  return words.slice(0, 8).join(' ');
+}
+
+export function collapseFarmedClusters(
+  items: FeedItem[],
+  maxPerCluster: number = 2
+): FeedItem[] {
+  const groups = new Map<string, FeedItem[]>();
+  for (const item of items) {
+    const fp = descriptionFingerprint(item.description ?? '');
+    const stem = repoNameStem(item.title);
+    const key = fp.split(' ').length >= 5 ? `d:${fp}` : stem.length >= 6 ? `n:${stem}` : '';
+    if (!key) continue;
+    const group = groups.get(key) ?? [];
+    group.push(item);
+    groups.set(key, group);
+  }
+  const dropped = new Set<FeedItem>();
+  for (const group of groups.values()) {
+    if (group.length < 3) continue;
+    const owners = new Set(group.map((i) => (i.ownerLogin ?? '').toLowerCase()));
+    if (owners.size < 3) continue; // same-owner handled by per-owner cap
+    const created = group.map((i) => i.createdAt ?? 0).filter(Boolean);
+    const stars = group.map((i) => i.stars ?? 0);
+    const ageSpreadDays =
+      created.length === group.length
+        ? (Math.max(...created) - Math.min(...created)) / 86_400_000
+        : Infinity;
+    const starRatio = Math.max(...stars) / Math.max(1, Math.min(...stars));
+    if (ageSpreadDays > 7 || starRatio > 2) continue;
+    const ranked = [...group].sort(compareRepoCopies);
+    for (const loser of ranked.slice(maxPerCluster)) dropped.add(loser);
+  }
+  return items.filter((item) => !dropped.has(item));
+}
+
 export function rankGitHubRepos(
   items: FeedItem[],
   mode: GitHubMode = 'new',
@@ -530,11 +627,13 @@ export function rankGitHubRepos(
     // bury established, actively maintained projects under new ones.
     return (b.stars ?? 0) - (a.stars ?? 0);
   });
-  // Order: rank -> theme filter -> name dedupe -> per-owner cap, so each
+  // Order: rank -> theme filter -> name dedupe -> farmed-cluster collapse -> per-owner cap, so each
   // step keeps the highest-ranked survivors and the cap fills from
   // next-ranked repos of other owners.
   return capReposPerOwner(
-    dedupeReposByName(sorted.filter((item) => !isFilteredTheme(item)))
+    collapseFarmedClusters(
+      dedupeReposByName(sorted.filter((item) => !isFilteredTheme(item)))
+    )
   );
 }
 
@@ -554,6 +653,7 @@ export const TECH_HASHTAG_KEYWORDS = [
   'azure', 'docker', 'kubernetes', 'cybersecurity', 'infosec', 'security',
   'privacy', 'hacking', 'blockchain', 'crypto', 'bitcoin', 'startup',
   'indiehackers', 'buildinpublic', '100daysofcode', 'frontend', 'backend',
+  'fediverse', 'pixelfed', 'libreoffice', 'citrix', 'signalapp',
   'fullstack', 'uxdesign', 'iot', 'gadget',
 ] as const;
 
@@ -591,6 +691,73 @@ export function filterTechHashtags(
   return tech.length >= minTags ? tech.slice(0, maxTags) : [];
 }
 
+
+// Mastodon tech relevance (Jarvis audit Lot 1): general trends were ~3/10
+// tech (comics, micro-fiction, fennec fox). A post counts as tech when a
+// tech hashtag or keyword appears in its text/tags. Word-boundary matching
+// for short keywords so "ai" doesn't match "said"/"daily".
+export const TECH_POST_KEYWORDS = [
+  'ai', 'llm', 'chatgpt', 'openai', 'anthropic', 'claude', 'gemini',
+  'machine learning', 'open source', 'opensource', 'linux', 'android',
+  'iphone', 'ios', 'windows', 'macos', 'programming', 'coding', 'developer',
+  'software', 'github', 'javascript', 'typescript', 'python', 'rust',
+  'kotlin', 'cybersecurity', 'infosec', 'privacy', 'encryption', 'fediverse',
+  'mastodon', 'pixelfed', 'libreoffice', 'signal', 'tor', 'browser',
+  'database', 'cloud', 'docker', 'kubernetes', 'api', 'app', 'tech',
+  'technology', 'computer', 'smartphone', 'gadget', 'robot', 'chip',
+  'semiconductor', 'startup', 'internet', 'website', 'server', 'code',
+] as const;
+
+export function isTechMastodonPost(
+  item: Pick<FeedItem, 'title' | 'description' | 'topics' | 'subLabel'>
+): boolean {
+  if ((item.topics ?? []).some((t) => isTechHashtag(t))) return true;
+  const haystack = ` ${[item.title, item.description, item.subLabel ?? '']
+    .join(' ')
+    .toLowerCase()
+    .replace(/[^a-z0-9# ]+/g, ' ')} `;
+  return TECH_POST_KEYWORDS.some((keyword) =>
+    keyword.includes(' ')
+      ? haystack.includes(` ${keyword} `) || haystack.includes(keyword)
+      : new RegExp(`(^|[ #])${keyword}([ .,!?:;]|$)`).test(haystack)
+  );
+}
+
+export function filterTechMastodonPosts(items: FeedItem[], maxPosts: number = 10): FeedItem[] {
+  return deduplicateByUrl(items)
+    .filter(isTechMastodonPost)
+    .sort((a, b) => {
+      const score = (i: FeedItem) => (i.points ?? 0) + (i.reblogs ?? 0) * 2;
+      return score(b) - score(a) || (b.publishedAt || 0) - (a.publishedAt || 0);
+    })
+    .slice(0, maxPosts);
+}
+
+// Curated tech tags used to supplement trending tags when fewer than 3
+// trending tags are tech (most days: #TuneTuesday etc. dominate). Real
+// usage counts come from /api/v1/tags/:name history, sorted by uses.
+export const CURATED_TECH_TAGS = [
+  'AI', 'OpenSource', 'Linux', 'Cybersecurity', 'Android',
+  'Programming', 'MachineLearning', 'WebDev', 'Python', 'RustLang',
+] as const;
+
+export function mergeTechHashtags(
+  trending: MastodonTag[],
+  curated: MastodonTag[],
+  maxTags: number = 8
+): MastodonTag[] {
+  const seen = new Set<string>();
+  const merged: MastodonTag[] = [];
+  for (const tag of [...trending, ...[...curated].sort((a, b) => b.uses - a.uses)]) {
+    const key = tag.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(tag);
+    if (merged.length >= maxTags) break;
+  }
+  return merged;
+}
+
 function normalizedTitleKey(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
@@ -601,11 +768,41 @@ function normalizedTitleKey(title: string): string {
  * same story deduped by URL and title. Returns [] when fewer than 5
  * distinct stories are available, so the block simply hides.
  */
+export const TOP5_MAX_AGE_MS = 48 * 3_600_000;
+
+// HN items in AI News must be AI/tech relevant (Jarvis audit Lot 1: a
+// 1-day-old US-airstrikes-in-Cuba story made Top 5 via points). The HN
+// Algolia query is "AI", which matches loosely, so re-check title/text.
+export function isAiTechRelevant(item: Pick<FeedItem, 'title' | 'description'>): boolean {
+  const haystack = ` ${`${item.title} ${item.description}`.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')} `;
+  const keywords = [
+    'ai', 'llm', 'chatgpt', 'openai', 'anthropic', 'claude', 'gemini',
+    'machine learning', 'artificial intelligence', 'neural', 'model',
+    'agent', 'robot', 'chip', 'semiconductor', 'software', 'programming',
+    'developer', 'open source', 'github', 'android', 'iphone', 'apple',
+    'google', 'microsoft', 'meta', 'nvidia', 'tech', 'computer', 'data',
+    'cybersecurity', 'privacy', 'internet', 'app', 'startup', 'cloud',
+    'database', 'code', 'coding', 'algorithm', 'quantum', 'spacex',
+  ];
+  return keywords.some((keyword) =>
+    keyword.includes(' ')
+      ? haystack.includes(keyword)
+      : new RegExp(`(^| )${keyword}( |s )`).test(haystack)
+  );
+}
+
 export function selectTodaysTop5(
   items: FeedItem[],
   nowMs: number = Date.now(),
   count: number = 5
 ): FeedItem[] {
+  // Only fresh stories: <=48h old, and HN items must be AI/tech relevant.
+  items = items.filter(
+    (item) =>
+      item.publishedAt > 0 &&
+      nowMs - item.publishedAt <= TOP5_MAX_AGE_MS &&
+      (item.source !== 'hackernews' || isAiTechRelevant(item))
+  );
   const seenUrls = new Set<string>();
   const seenTitles = new Set<string>();
   const distinct = items.filter((item) => {
@@ -625,11 +822,11 @@ export function selectTodaysTop5(
       item.publishedAt > 0
         ? Math.max(0, (nowMs - item.publishedAt) / 3_600_000)
         : 48;
-    // Recency halves every 24h; HN points/comments add up to ~35, so a
+    // Recency halves every 24h; HN points/comments add up to ~20, so a
     // heavily discussed story rises but doesn't bury fresh news.
     const recency = 100 * Math.pow(0.5, ageHours / 24);
     const engagement = Math.min(
-      35,
+      20,
       Math.log1p(Math.max(0, item.points ?? 0)) * 8 +
         Math.log1p(Math.max(0, item.comments ?? 0)) * 6
     );
@@ -793,15 +990,16 @@ export async function fetchAiNews(): Promise<FeedResult> {
   }));
 
   const hnTask = (async () => {
-    const thirtyDaysAgoSec = Math.floor((Date.now() - 30 * 24 * 60 * 60 * 1000) / 1000);
+    // 7-day cap (Jarvis audit Lot 1: HN items up to 26 days old, off-topic).
+    const sevenDaysAgoSec = Math.floor((Date.now() - 7 * 24 * 60 * 60 * 1000) / 1000);
     const response = await fetchJsonWithTimeout(
-      `https://hn.algolia.com/api/v1/search?query=AI&tags=story&numericFilters=created_at_i>${thirtyDaysAgoSec}&hitsPerPage=20`
+      `https://hn.algolia.com/api/v1/search?query=AI&tags=story&numericFilters=created_at_i>${sevenDaysAgoSec}&hitsPerPage=30`
     );
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
     const data = (await response.json()) as HnResponse;
-    return { label: 'Hacker News', items: parseHnHits(data, 'hn-ai') };
+    return { label: 'Hacker News', items: parseHnHits(data, 'hn-ai').filter(isAiTechRelevant).slice(0, 20) };
   })();
 
   const sourceLabels = [...RSS_FEEDS.map((f) => f.label), 'Hacker News'];
@@ -860,22 +1058,56 @@ export async function fetchSocialTrends(): Promise<FeedResult> {
     return lists;
   };
 
-  const mastodonTagsTask = (async (): Promise<MastodonTag[]> => {
-    const response = await fetchJsonWithTimeout(
-      'https://mastodon.social/api/v1/trends/tags?limit=20'
-    );
+  // Mastodon (Jarvis audit Lot 1): trends from mastodon.social + fosstodon
+  // (tech instance), tech-filtered; hashtags supplemented with curated tech
+  // tags (real usage counts) when trending tags are mostly off-topic.
+  const fetchMastodonJson = async <T,>(url: string): Promise<T> => {
+    const response = await fetchJsonWithTimeout(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = (await response.json()) as MastodonTagResponse[];
-    return parseMastodonTags(data);
+    return (await response.json()) as T;
+  };
+
+  const mastodonTagsTask = (async (): Promise<MastodonTag[]> => {
+    const instances = ['mastodon.social', 'fosstodon.org'];
+    const settled = await Promise.allSettled(
+      instances.map((inst) =>
+        fetchMastodonJson<MastodonTagResponse[]>(
+          `https://${inst}/api/v1/trends/tags?limit=20`
+        )
+      )
+    );
+    const trending = settled.flatMap((r) =>
+      r.status === 'fulfilled' ? parseMastodonTags(r.value) : []
+    );
+    const techTrending = trending.filter((tag) => isTechHashtag(tag.name));
+    if (techTrending.length >= 3) return mergeTechHashtags(techTrending, []);
+    const curatedSettled = await Promise.allSettled(
+      CURATED_TECH_TAGS.map((tag) =>
+        fetchMastodonJson<MastodonTagResponse>(
+          `https://mastodon.social/api/v1/tags/${encodeURIComponent(tag)}`
+        )
+      )
+    );
+    const curated = curatedSettled.flatMap((r) =>
+      r.status === 'fulfilled' ? parseMastodonTags([r.value]) : []
+    );
+    return mergeTechHashtags(techTrending, curated);
   })();
 
   const mastodonStatusesTask = (async (): Promise<FeedItem[]> => {
-    const response = await fetchJsonWithTimeout(
-      'https://mastodon.social/api/v1/trends/statuses?limit=10'
+    const urls = [
+      'https://fosstodon.org/api/v1/trends/statuses?limit=20',
+      'https://mastodon.social/api/v1/trends/statuses?limit=20',
+      'https://fosstodon.org/api/v1/timelines/tag/opensource?limit=10',
+      'https://fosstodon.org/api/v1/timelines/tag/ai?limit=10',
+    ];
+    const settled = await Promise.allSettled(
+      urls.map((url) => fetchMastodonJson<MastodonStatusResponse[]>(url))
     );
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = (await response.json()) as MastodonStatusResponse[];
-    return parseMastodonStatuses(data);
+    const posts = settled.flatMap((r) =>
+      r.status === 'fulfilled' ? parseMastodonStatuses(r.value) : []
+    );
+    return filterTechMastodonPosts(posts);
   })();
 
   const [hnSettled, devSettled, tagsSettled, statusesSettled] =
@@ -898,7 +1130,7 @@ export async function fetchSocialTrends(): Promise<FeedResult> {
 
   // Mastodon sections fail silently as requested
   const mastodonTags =
-    tagsSettled.status === 'fulfilled' ? filterTechHashtags(tagsSettled.value) : [];
+    tagsSettled.status === 'fulfilled' ? tagsSettled.value : [];
   const mastodonPosts =
     statusesSettled.status === 'fulfilled' ? statusesSettled.value : [];
 

@@ -77,8 +77,10 @@ function StoryImage({
   const [failed, setFailed] = useState(false);
   const frame =
     variant === 'hero'
-      ? 'aspect-video w-full rounded-xl'
-      : 'aspect-[4/3] w-[76px] shrink-0 rounded-lg sm:w-20';
+      ? // Fixed 16:9, height-capped so the wide desktop hero (col-span-2)
+        // never becomes a giant box; object-cover crops, ratio preserved.
+        'aspect-video max-h-72 w-full rounded-xl sm:max-h-80'
+      : 'aspect-[4/3] w-[76px] shrink-0 self-start rounded-lg sm:w-20';
 
   if (!src || failed) {
     return (
@@ -413,22 +415,27 @@ export function FeedCard({
     'animate-card-in group rounded-2xl border border-[var(--border)] bg-[var(--surface)] transition-colors duration-150 hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
 
   if (isHero) {
+    const hasImage = Boolean(item.coverImage);
     return (
       <a
         href={item.url}
         target="_blank"
         rel="noopener noreferrer"
         style={{ animationDelay: `${delayMs}ms` }}
-        className={`${cardClass} flex h-full flex-col p-3 sm:p-4 md:col-span-2`}
+        className={`${cardClass} flex flex-col self-start p-3 sm:p-4 md:col-span-2 ${
+          hasImage ? '' : 'border-l-4 border-l-[var(--accent)]'
+        }`}
       >
-        <StoryImage
-          src={item.coverImage}
-          alt={item.title}
-          sourceLabel={item.sourceLabel}
-          dotColor={sourceStyle.dotColor}
-          variant="hero"
-        />
-        <div className="mt-3">
+        {hasImage && (
+          <StoryImage
+            src={item.coverImage}
+            alt={item.title}
+            sourceLabel={item.sourceLabel}
+            dotColor={sourceStyle.dotColor}
+            variant="hero"
+          />
+        )}
+        <div className={hasImage ? 'mt-3' : ''}>
           {metaLine}
           {title}
           {summary}
@@ -453,7 +460,7 @@ export function FeedCard({
       target="_blank"
       rel="noopener noreferrer"
       style={{ animationDelay: `${delayMs}ms` }}
-      className={`${cardClass} flex h-full gap-3 p-3 sm:p-4`}
+      className={`${cardClass} flex gap-3 self-start p-3 sm:p-4`}
     >
       <div className="flex min-w-0 flex-1 flex-col">
         {metaLine}
