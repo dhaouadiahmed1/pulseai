@@ -14,6 +14,7 @@ export function PWAInstallButton() {
         type="button"
         onClick={() => void install()}
         aria-label="Install PulseAI app"
+        title="Install PulseAI app"
         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--accent)]/35 bg-[var(--accent)]/12 px-3 text-xs font-semibold text-[var(--accent)] whitespace-nowrap shrink-0 transition-colors hover:bg-[var(--accent)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
         <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -29,6 +30,7 @@ export function PWAInstallButton() {
           type="button"
           onClick={() => setShowIOSGuide(true)}
           aria-label="Install PulseAI on iPhone or iPad"
+          title="Install PulseAI app"
           className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-soft)] whitespace-nowrap shrink-0 transition-colors hover:border-[var(--accent)]/40 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <Download className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />

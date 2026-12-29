@@ -8,12 +8,16 @@ import { SplashScreen } from './components/SplashScreen';
 import { MastodonPostsSection, MastodonTagsRow } from './components/MastodonTrends';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SkeletonGrid } from './components/SkeletonGrid';
+import { TodaysTop5 } from './components/TodaysTop5';
 import { clearFeedCache, getCachedFeed, setCachedFeed } from './services/cache';
 import {
   fetchAiNews,
   fetchGitHubRepos,
   fetchSocialTrends,
   filterFeedItems,
+  findHnDiscussion,
+  hnDiscussionUrl,
+  selectTodaysTop5,
 } from './services/feeds';
 import type {
   AiNewsSourceFilter,
@@ -74,6 +78,8 @@ export default function App() {
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const activeKeyRef = useRef<string>('ai');
+  const inFlightRef = useRef<Map<string, Promise<FeedResult | null>>>(new Map());
+  const preloadedCombosRef = useRef<Map<string, number>>(new Map());
 
   const currentKey = getCacheKey(activeTab, githubCategory, githubMode, githubRange);
   activeKeyRef.current = currentKey;
@@ -94,7 +100,7 @@ export default function App() {
       mode: GitHubMode,
       range: GitHubTimeRange,
       forceRefresh: boolean = false
-    ) => {
+    ): Promise<FeedResult | null> => {
       const key = getCacheKey(tab, category, mode, range);
 
       if (!forceRefresh) {
@@ -102,7 +108,14 @@ export default function App() {
         if (cached) {
           setFeedState((prev) => (prev[key] === cached ? prev : { ...prev, [key]: cached }));
           setLoadingKey((prev) => (prev === key ? null : prev));
-          return;
+          return cached;
+        }
+        const inFlight = inFlightRef.current.get(key);
+        if (inFlight) {
+          // Same feed already loading (e.g. category preload): share it
+          // instead of firing a duplicate request.
+          if (key === activeKeyRef.current) setLoadingKey(key);
+          return inFlight;
         }
       }
       // Remember any fuller cached result before a forced refresh clears it,
@@ -115,38 +128,46 @@ export default function App() {
       const hasExistingData = Boolean(getCachedFeed(key) || feedState[key]?.items.length);
       if (forceRefresh && hasExistingData) {
         setRefreshingKey(key);
-      } else {
+      } else if (key === activeKeyRef.current) {
         setLoadingKey(key);
       }
 
-      try {
-        let result: FeedResult;
-        if (tab === 'ai') {
-          result = await fetchAiNews();
-        } else if (tab === 'social') {
-          result = await fetchSocialTrends();
-        } else {
-          result = await fetchGitHubRepos(category, range, mode);
-        }
+      const task = (async (): Promise<FeedResult | null> => {
+        try {
+          let result: FeedResult;
+          if (tab === 'ai') {
+            result = await fetchAiNews();
+          } else if (tab === 'social') {
+            result = await fetchSocialTrends();
+          } else {
+            result = await fetchGitHubRepos(category, range, mode);
+          }
 
-        if (result.errors.length === 0) {
-          setCachedFeed(key, result);
-        } else if (
-          previousCached &&
-          previousCached.errors.length === 0 &&
-          previousCached.items.length > result.items.length
-        ) {
-          // Partial result: show it with its warning, but keep the fuller
-          // cached result (original expiry preserved via its fetchedAt).
-          setCachedFeed(key, previousCached);
-        }
+          if (result.errors.length === 0) {
+            setCachedFeed(key, result);
+          } else if (
+            previousCached &&
+            previousCached.errors.length === 0 &&
+            previousCached.items.length > result.items.length
+          ) {
+            // Partial result: show it with its warning, but keep the fuller
+            // cached result (original expiry preserved via its fetchedAt).
+            setCachedFeed(key, previousCached);
+          }
 
-        setFeedState((prev) => ({ ...prev, [key]: result }));
-        setNowMs(Date.now());
-      } finally {
-        setLoadingKey((prev) => (prev === key ? null : prev));
-        setRefreshingKey((prev) => (prev === key ? null : prev));
-      }
+          setFeedState((prev) => ({ ...prev, [key]: result }));
+          setNowMs(Date.now());
+          return result;
+        } catch {
+          return null;
+        } finally {
+          inFlightRef.current.delete(key);
+          setLoadingKey((prev) => (prev === key ? null : prev));
+          setRefreshingKey((prev) => (prev === key ? null : prev));
+        }
+      })();
+      inFlightRef.current.set(key, task);
+      return task;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -165,6 +186,38 @@ export default function App() {
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [loadFeed]);
+
+  // Preload the other GitHub categories (same mode/range) in the
+  // background once the visible one loaded cleanly, so switching feels
+  // instant. Sequential with a pause between categories to stay well
+  // under GitHub's unauthenticated search limit (10/min); stops at the
+  // first error/partial (rate limit) result.
+  useEffect(() => {
+    if (activeTab !== 'github') return;
+    const current = feedState[currentKey] ?? getCachedFeed(currentKey);
+    if (!current || current.errors.length > 0 || current.items.length === 0) return;
+    const combo = `${githubMode}:${githubRange}`;
+    const lastPreload = preloadedCombosRef.current.get(combo) ?? 0;
+    if (Date.now() - lastPreload < 10 * 60 * 1000) return;
+    preloadedCombosRef.current.set(combo, Date.now());
+
+    let cancelled = false;
+    const categories: GitHubCategory[] = ['android', 'windows', 'os', 'coding', 'ai'];
+    void (async () => {
+      for (const category of categories) {
+        if (cancelled || category === githubCategory) continue;
+        const key = getCacheKey('github', category, githubMode, githubRange);
+        if (getCachedFeed(key)) continue;
+        await new Promise((resolve) => window.setTimeout(resolve, 4000));
+        if (cancelled || document.hidden) return;
+        const result = await loadFeed('github', category, githubMode, githubRange, false);
+        if (!result || result.errors.length > 0) return; // rate limit / partial: stop
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, currentKey, feedState, githubCategory, githubMode, githubRange, loadFeed]);
 
   const handleRefresh = useCallback(() => {
     void loadFeed(activeTab, githubCategory, githubMode, githubRange, true);
@@ -212,6 +265,22 @@ export default function App() {
   }, [activeTab, currentFeed, searchQuery]);
 
   const mastodonTags = activeTab === 'social' ? currentFeed?.mastodonTags ?? [] : [];
+
+  const todaysTop5 = useMemo(() => {
+    if (activeTab !== 'ai' || !currentFeed || currentFeed.errors.length > 0) return [];
+    if (searchQuery.trim() || aiSource !== 'all') return [];
+    return selectTodaysTop5(currentFeed.items, nowMs);
+  }, [activeTab, aiSource, currentFeed, nowMs, searchQuery]);
+
+  // HN items already loaded (AI News HN source + Social front page) for
+  // the "Also discussed on Hacker News" badge — no extra fetches.
+  const hnPool = useMemo(() => {
+    const pool = [
+      ...(feedState['social']?.items ?? []),
+      ...(feedState['ai']?.items ?? []),
+    ].filter((item) => item.source === 'hackernews');
+    return pool;
+  }, [feedState]);
 
   const totalCount =
     (currentFeed?.items.length ?? 0) +
@@ -295,6 +364,10 @@ export default function App() {
             <PartialErrorBanner errors={currentFeed.errors} onRetry={handleRefresh} />
           )}
 
+          {!isLoading && todaysTop5.length > 0 && (
+            <TodaysTop5 items={todaysTop5} nowMs={nowMs} />
+          )}
+
           {!isLoading && activeTab === 'social' && mastodonTags.length > 0 && (
             <MastodonTagsRow tags={mastodonTags} />
           )}
@@ -359,6 +432,11 @@ export default function App() {
                   index={idx}
                   nowMs={nowMs}
                   showInstallGuide={activeTab === 'github' && githubCategory === 'os'}
+                  hnDiscussionUrl={(() => {
+                    if (activeTab !== 'ai') return undefined;
+                    const discussion = findHnDiscussion(item, hnPool);
+                    return discussion ? hnDiscussionUrl(discussion) : undefined;
+                  })()}
                 />
               ))}
             </div>

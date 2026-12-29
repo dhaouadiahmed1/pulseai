@@ -11,10 +11,10 @@ export function MastodonTagsRow({ tags }: MastodonTagsRowProps) {
   if (tags.length === 0) return null;
 
   return (
-    <section aria-label="Trending Mastodon hashtags" className="mb-5">
+    <section aria-label="Trending tech hashtags on Mastodon" className="mb-5">
       <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--indigo)]">
         <Hash className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Trending on Mastodon</span>
+        <span>Trending tech on Mastodon</span>
       </div>
       <div className="flex flex-wrap gap-2">
         {tags.map((tag) => (

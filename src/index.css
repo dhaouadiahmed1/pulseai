@@ -197,3 +197,12 @@ html, body, #root {
   overflow-x: clip;
 }
 body { overscroll-behavior-x: none; }
+
+/* Horizontally swipeable chip rows without a visible scrollbar */
+.no-scrollbar {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

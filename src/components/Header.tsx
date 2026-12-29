@@ -61,7 +61,7 @@ export function Header({
                 className="font-mono text-[11px] tabular-nums text-[var(--text-2)] whitespace-nowrap shrink-0 sm:text-xs"
                 aria-label={`Last updated at ${updatedText}`}
               >
-                <span className="hidden sm:inline">Updated </span>
+                <span>Updated </span>
                 {updatedText}
               </span>
             )}
@@ -78,7 +78,7 @@ export function Header({
               title={
                 theme === 'system' ? 'Theme: System' : theme === 'light' ? 'Theme: Light' : 'Theme: Dark'
               }
-              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--accent)] shrink-0 transition-colors hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="inline-flex h-[38px] min-w-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 text-[var(--accent)] shrink-0 transition-colors hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               {theme === 'system' ? (
                 <MonitorSmartphone className="h-4 w-4" aria-hidden="true" />
@@ -87,6 +87,9 @@ export function Header({
               ) : (
                 <Moon className="h-4 w-4" aria-hidden="true" />
               )}
+              <span className="hidden text-xs font-semibold text-[var(--text)] md:inline">
+                {theme === 'system' ? 'System' : theme === 'light' ? 'Light' : 'Dark'}
+              </span>
             </button>
             <PWAInstallButton />
             <button
@@ -94,13 +97,14 @@ export function Header({
               onClick={onRefresh}
               disabled={isRefreshing}
               aria-label={isRefreshing ? 'Refreshing feed' : 'Refresh feed'}
+              title={isRefreshing ? 'Refreshing…' : 'Refresh feed'}
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] whitespace-nowrap shrink-0 transition-colors hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 shrink-0 text-[var(--accent)] ${isRefreshing ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              <span>Refresh</span>
+              <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
         </div>

@@ -13,6 +13,7 @@ import {
   deduplicateByUrl,
   extractDomain,
   formatClockTime,
+  normalizeUrl,
   safeExternalUrl,
   stripHtml,
   truncateText,
@@ -537,6 +538,160 @@ export function rankGitHubRepos(
   );
 }
 
+// Trending Mastodon hashtags are general-interest (#TuneTuesday, #Cuba,
+// #FirstSnowDayAMovieOrPlay filled half the Social screen — external
+// review, 29 Dec 2026). Keep only tech/AI tags; if too few survive, the
+// block hides entirely instead of showing off-topic tags.
+export const TECH_HASHTAG_KEYWORDS = [
+  'ai', 'ml', 'llm', 'genai', 'chatgpt', 'openai', 'anthropic', 'claude',
+  'machinelearning', 'deeplearning', 'datascience', 'robotics',
+  'tech', 'technology', 'software', 'hardware', 'programming', 'coding',
+  'code', 'dev', 'developer', 'webdev', 'appdev', 'gamedev', 'devops',
+  'opensource', 'foss', 'github', 'linux', 'android', 'windows', 'macos',
+  'ios', 'iphone', 'smartphone', 'javascript', 'typescript', 'python',
+  'rust', 'golang', 'java', 'kotlin', 'swiftui', 'swiftlang', 'php', 'ruby', 'react',
+  'vue', 'angular', 'node', 'api', 'sql', 'database', 'cloud', 'aws',
+  'azure', 'docker', 'kubernetes', 'cybersecurity', 'infosec', 'security',
+  'privacy', 'hacking', 'blockchain', 'crypto', 'bitcoin', 'startup',
+  'indiehackers', 'buildinpublic', '100daysofcode', 'frontend', 'backend',
+  'fullstack', 'uxdesign', 'iot', 'gadget',
+] as const;
+
+export function isTechHashtag(name: string): boolean {
+  const raw = name.replace(/^#/, '').trim();
+  if (!raw) return false;
+  const normalized = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  // CamelCase / acronym tokens, so short keywords match as words:
+  // #AIPhoto -> [ai, photo], #DevOps -> [dev, ops], #DailyPhoto -> [daily, photo]
+  // (bare substring matching would let "ai" match #DailyPhoto).
+  const tokens = raw
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return TECH_HASHTAG_KEYWORDS.some((keyword) => {
+    if (normalized === keyword) return true;
+    if (keyword.length >= 5 && normalized.includes(keyword)) return true;
+    if (tokens.includes(keyword)) return true;
+    // Short keyword as a token prefix: #AIart, #DevLife.
+    return (
+      keyword.length <= 3 &&
+      tokens.some((token) => token.startsWith(keyword) && token.length <= keyword.length + 4)
+    );
+  });
+}
+
+export function filterTechHashtags(
+  tags: MastodonTag[],
+  maxTags: number = 8,
+  minTags: number = 3
+): MastodonTag[] {
+  const tech = tags.filter((tag) => isTechHashtag(tag.name));
+  return tech.length >= minTags ? tech.slice(0, maxTags) : [];
+}
+
+function normalizedTitleKey(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/**
+ * "Today's top 5" for the AI News tab: recency-weighted, Hacker News
+ * engagement counts, sources mixed (max 2 per source before filling),
+ * same story deduped by URL and title. Returns [] when fewer than 5
+ * distinct stories are available, so the block simply hides.
+ */
+export function selectTodaysTop5(
+  items: FeedItem[],
+  nowMs: number = Date.now(),
+  count: number = 5
+): FeedItem[] {
+  const seenUrls = new Set<string>();
+  const seenTitles = new Set<string>();
+  const distinct = items.filter((item) => {
+    const urlKey = normalizeUrl(item.url);
+    const titleKey = normalizedTitleKey(item.title);
+    if ((urlKey && seenUrls.has(urlKey)) || (titleKey && seenTitles.has(titleKey))) {
+      return false;
+    }
+    if (urlKey) seenUrls.add(urlKey);
+    if (titleKey) seenTitles.add(titleKey);
+    return true;
+  });
+  if (distinct.length < count) return [];
+
+  const score = (item: FeedItem): number => {
+    const ageHours =
+      item.publishedAt > 0
+        ? Math.max(0, (nowMs - item.publishedAt) / 3_600_000)
+        : 48;
+    // Recency halves every 24h; HN points/comments add up to ~35, so a
+    // heavily discussed story rises but doesn't bury fresh news.
+    const recency = 100 * Math.pow(0.5, ageHours / 24);
+    const engagement = Math.min(
+      35,
+      Math.log1p(Math.max(0, item.points ?? 0)) * 8 +
+        Math.log1p(Math.max(0, item.comments ?? 0)) * 6
+    );
+    return recency + engagement;
+  };
+
+  const ranked = [...distinct].sort((a, b) => {
+    const byScore = score(b) - score(a);
+    if (byScore !== 0) return byScore;
+    const byDate = (b.publishedAt || 0) - (a.publishedAt || 0);
+    if (byDate !== 0) return byDate;
+    return a.title.localeCompare(b.title);
+  });
+
+  const picked: FeedItem[] = [];
+  const perSource = new Map<string, number>();
+  for (const item of ranked) {
+    if (picked.length >= count) break;
+    const seen = perSource.get(item.source) ?? 0;
+    if (seen >= 2) continue;
+    perSource.set(item.source, seen + 1);
+    picked.push(item);
+  }
+  if (picked.length < count) {
+    for (const item of ranked) {
+      if (picked.length >= count) break;
+      if (!picked.includes(item)) picked.push(item);
+    }
+  }
+  // Present in ranked order even when the fill pass added items.
+  return ranked.filter((item) => picked.includes(item)).slice(0, count);
+}
+
+/** HN discussion URL for a Hacker News item (its url is the article). */
+export function hnDiscussionUrl(item: FeedItem): string {
+  if (/news\.ycombinator\.com\/item/.test(item.url)) return item.url;
+  const objectId = item.id.split(':').pop() ?? '';
+  return /^\d+$/.test(objectId)
+    ? `https://news.ycombinator.com/item?id=${objectId}`
+    : item.url;
+}
+
+/**
+ * "Also discussed on Hacker News": match a non-HN story against HN items
+ * already loaded (AI News HN source / Social front page) by URL or title.
+ * No extra fetches.
+ */
+export function findHnDiscussion(
+  item: FeedItem,
+  hnItems: FeedItem[]
+): FeedItem | undefined {
+  if (item.source === 'hackernews') return undefined;
+  const urlKey = normalizeUrl(item.url);
+  const titleKey = normalizedTitleKey(item.title);
+  return hnItems.find(
+    (hn) =>
+      hn.source === 'hackernews' &&
+      ((urlKey && normalizeUrl(hn.url) === urlKey) ||
+        (titleKey && normalizedTitleKey(hn.title) === titleKey))
+  );
+}
+
 export function combineAiNews(itemLists: FeedItem[][]): FeedItem[] {
   const merged = deduplicateByUrl(itemLists.flat());
   return merged.sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0));
@@ -707,7 +862,7 @@ export async function fetchSocialTrends(): Promise<FeedResult> {
 
   const mastodonTagsTask = (async (): Promise<MastodonTag[]> => {
     const response = await fetchJsonWithTimeout(
-      'https://mastodon.social/api/v1/trends/tags?limit=10'
+      'https://mastodon.social/api/v1/trends/tags?limit=20'
     );
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = (await response.json()) as MastodonTagResponse[];
@@ -742,7 +897,8 @@ export async function fetchSocialTrends(): Promise<FeedResult> {
   }
 
   // Mastodon sections fail silently as requested
-  const mastodonTags = tagsSettled.status === 'fulfilled' ? tagsSettled.value : [];
+  const mastodonTags =
+    tagsSettled.status === 'fulfilled' ? filterTechHashtags(tagsSettled.value) : [];
   const mastodonPosts =
     statusesSettled.status === 'fulfilled' ? statusesSettled.value : [];
 

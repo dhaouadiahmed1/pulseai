@@ -21,6 +21,8 @@ interface FeedCardProps {
   index: number;
   nowMs: number;
   showInstallGuide?: boolean;
+  /** HN discussion URL when this story is also on Hacker News. */
+  hnDiscussionUrl?: string;
 }
 
 function AvatarThumb({ src, label }: { src?: string; label?: string }) {
@@ -70,7 +72,7 @@ function CoverImage({ src, alt }: { src?: string; alt: string }) {
   );
 }
 
-export function FeedCard({ item, index, nowMs, showInstallGuide = false }: FeedCardProps) {
+export function FeedCard({ item, index, nowMs, showInstallGuide = false, hnDiscussionUrl }: FeedCardProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [guide, setGuide] = useState<InstallGuide | null>(null);
   const [guideLoading, setGuideLoading] = useState(false);
@@ -195,6 +197,33 @@ export function FeedCard({ item, index, nowMs, showInstallGuide = false }: FeedC
           </div>
         )}
       </div>
+
+
+      {hnDiscussionUrl && (
+        <div className="mt-3">
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label={`Also discussed on Hacker News: ${item.title}`}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.open(hnDiscussionUrl, '_blank', 'noopener,noreferrer');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                window.open(hnDiscussionUrl, '_blank', 'noopener,noreferrer');
+              }
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-orange-500/35 bg-orange-500/10 px-2.5 py-1.5 text-[12px] font-semibold text-orange-500"
+          >
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            Also discussed on Hacker News
+          </span>
+        </div>
+      )}
 
       {isGitHub && (
         <div className="mt-3 flex flex-wrap gap-2">

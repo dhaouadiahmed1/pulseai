@@ -20,6 +20,11 @@ import {
   rankGitHubRepos,
   starVelocity,
   gitHubQueryErrors,
+  isTechHashtag,
+  filterTechHashtags,
+  selectTodaysTop5,
+  findHnDiscussion,
+  hnDiscussionUrl,
 } from './feeds';
 import type { FeedItem } from '../types';
 
@@ -581,4 +586,99 @@ test('gitHubQueryErrors warns on incomplete_results truncation beside items', ()
   assert.equal(errors.length, 1);
   assert.equal(errors[0].isRateLimit, undefined);
   assert.match(errors[0].message, /incomplete results — showing partial results \(1 of 3 searches truncated\)/);
+});
+
+
+test('isTechHashtag keeps tech tags, drops general-interest ones', () => {
+  for (const tag of [
+    'AI', 'AIPhoto', 'MachineLearning', 'OpenSource', 'Linux', 'Android',
+    'JavaScript', 'Python', 'RustLang', 'DevOps', 'WebDev', 'Cybersecurity',
+    'ChatGPT', 'LLM', '100DaysOfCode', 'TechNews', 'iOS', 'SwiftUI',
+  ]) {
+    assert.equal(isTechHashtag(tag), true, tag);
+  }
+  for (const tag of [
+    'TuneTuesday', 'Cuba', 'FirstSnowDayAMovieOrPlay', 'DailyPhoto',
+    'TaylorSwift', 'TrustMe', 'Photography', 'CatsOfMastodon', 'Foodie',
+  ]) {
+    assert.equal(isTechHashtag(tag), false, tag);
+  }
+});
+
+test('filterTechHashtags caps at 8 and hides block under 3 tech tags', () => {
+  const tag = (name: string) => ({ name, url: `https://mastodon.social/tags/${name}`, uses: 1 });
+  const mixed = ['TuneTuesday', 'AI', 'Cuba', 'Linux', 'Python', 'Cats'].map(tag);
+  assert.deepEqual(filterTechHashtags(mixed).map((t) => t.name), ['AI', 'Linux', 'Python']);
+  // Fewer than 3 tech tags: hide entirely rather than show off-topic tags.
+  assert.deepEqual(filterTechHashtags(['TuneTuesday', 'AI', 'Cuba'].map(tag)), []);
+  const many = ['AI', 'Linux', 'Python', 'Rust', 'Android', 'DevOps', 'WebDev', 'LLM', 'GitHub', 'iOS'].map(tag);
+  assert.equal(filterTechHashtags(many).length, 8);
+});
+
+function newsItem(
+  id: string,
+  source: FeedItem['source'],
+  ageHours: number,
+  extra: Partial<FeedItem> = {}
+): FeedItem {
+  return {
+    id,
+    title: `Story ${id}`,
+    url: `https://example.com/${id}`,
+    source,
+    sourceLabel: source,
+    description: `Summary ${id}`,
+    publishedAt: NOW - ageHours * 3_600_000,
+    ...extra,
+  };
+}
+
+test('selectTodaysTop5 mixes sources, prefers recent + HN engagement, dedupes', () => {
+  const items = [
+    newsItem('tc1', 'techcrunch', 1),
+    newsItem('tc2', 'techcrunch', 2),
+    newsItem('tc3', 'techcrunch', 3),
+    newsItem('tc4', 'techcrunch', 4),
+    newsItem('vg1', 'verge', 5),
+    newsItem('vb1', 'venturebeat', 6),
+    // Older but heavily discussed on HN: engagement lifts it into the 5.
+    newsItem('hn1', 'hackernews', 20, { points: 400, comments: 300 }),
+    // Same story as tc1 under a tracking URL: deduped away.
+    { ...newsItem('dup', 'verge', 0), title: 'Story tc1', url: 'https://example.com/tc1?utm_source=x' },
+    newsItem('old', 'verge', 96),
+  ];
+  const top = selectTodaysTop5(items, NOW);
+  assert.equal(top.length, 5);
+  assert.equal(top[0].id, 'tc1');
+  assert.ok(top.some((i) => i.id === 'hn1'));
+  assert.ok(!top.some((i) => i.id === 'dup'));
+  assert.ok(!top.some((i) => i.id === 'old'));
+  // Source mix: at most 2 TechCrunch in the first pass.
+  assert.ok(top.filter((i) => i.source === 'techcrunch').length <= 2);
+});
+
+test('selectTodaysTop5 hides when fewer than 5 distinct stories', () => {
+  assert.deepEqual(selectTodaysTop5([newsItem('a', 'verge', 1)], NOW), []);
+  const four = ['a', 'b', 'c', 'd'].map((id) => newsItem(id, 'verge', 1));
+  assert.deepEqual(selectTodaysTop5(four, NOW), []);
+});
+
+test('findHnDiscussion matches by URL or title, builds discussion URL', () => {
+  const story = newsItem('s1', 'techcrunch', 2, {
+    title: 'Anthropic scanned your devices',
+    url: 'https://techcrunch.com/2026/12/anthropic/',
+  });
+  const hnByUrl = newsItem('hn-ai:12345', 'hackernews', 3, {
+    title: 'Anthropic scanned your devices (different headline)',
+    url: 'https://techcrunch.com/2026/12/anthropic/?utm_source=hn',
+  });
+  const hnByTitle = newsItem('hn-front:678', 'hackernews', 3, {
+    title: 'Anthropic scanned your devices',
+    url: 'https://example.org/other',
+  });
+  assert.equal(findHnDiscussion(story, [hnByUrl])?.id, 'hn-ai:12345');
+  assert.equal(findHnDiscussion(story, [hnByTitle])?.id, 'hn-front:678');
+  assert.equal(findHnDiscussion(story, []), undefined);
+  assert.equal(findHnDiscussion(hnByUrl, [hnByTitle]), undefined);
+  assert.equal(hnDiscussionUrl(hnByUrl), 'https://news.ycombinator.com/item?id=12345');
 });
