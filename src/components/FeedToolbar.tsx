@@ -102,7 +102,7 @@ export function FeedToolbar({
           <p className="font-mono text-[11px] sm:text-xs tabular-nums text-[var(--text-2)] whitespace-nowrap shrink-0">
             {searchQuery.trim() || (activeTab === 'ai' && aiSource !== 'all')
               ? `${visibleCount}/${totalCount}`
-              : `${totalCount} items`}
+              : `${totalCount} item${totalCount === 1 ? '' : 's'}`}
           </p>
         )}
       </div>

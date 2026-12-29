@@ -128,9 +128,7 @@ export function FeedCard({
   const [guideOpen, setGuideOpen] = useState(false);
   const [guide, setGuide] = useState<InstallGuide | null>(null);
   const [guideLoading, setGuideLoading] = useState(false);
-  const toggleGuide = (event: React.MouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const toggleGuide = () => {
     const next = !guideOpen;
     setGuideOpen(next);
     if (next && !guide && !guideLoading) {
@@ -153,7 +151,7 @@ export function FeedCard({
   // Source dot + source + age on ONE line. Source color lives on the dot
   // only; accent is reserved for active/tappable elements.
   const metaLine = (
-    <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] leading-5 text-[var(--text-2)]">
+    <div className="flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-[var(--text-2)]">
       <span
         className="h-2 w-2 shrink-0 rounded-full"
         style={{ backgroundColor: sourceStyle.dotColor }}
@@ -205,8 +203,8 @@ export function FeedCard({
 
   const summary = item.description && (
     <p
-      className={`mt-1 line-clamp-2 break-words text-[14px] leading-[1.5] text-[var(--text-soft)] ${
-        isHero ? 'sm:text-[15px]' : ''
+      className={`mt-1 line-clamp-2 break-words text-[14.5px] leading-[1.5] text-[var(--text-soft)] ${
+        isHero ? 'sm:text-[15.5px]' : ''
       }`}
     >
       {item.description}
@@ -229,7 +227,7 @@ export function FeedCard({
 
   // Stats inline, no divider, no domain footer (source already shown).
   const stats = (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-[12.5px] tabular-nums text-[var(--text-2)]">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px] tabular-nums text-[var(--text-2)]">
       {isGitHub ? (
         <>
           <span className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
@@ -286,73 +284,46 @@ export function FeedCard({
     </div>
   );
 
+  // Real anchor, sibling of the card's stretched title link (z-10 above
+  // it) — never interactive content nested inside another link.
   const hnBadge = hnDiscussionUrl && (
-    <span
-      role="button"
-      tabIndex={0}
+    <a
+      href={hnDiscussionUrl}
+      target="_blank"
+      rel="noopener noreferrer"
       aria-label={`Also discussed on Hacker News: ${item.title}`}
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        window.open(hnDiscussionUrl, '_blank', 'noopener,noreferrer');
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          window.open(hnDiscussionUrl, '_blank', 'noopener,noreferrer');
-        }
-      }}
-      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-1.5 text-[12px] font-semibold text-[var(--accent)]"
+      className="relative z-10 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
     >
       <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
       Also discussed on Hacker News
-    </span>
+    </a>
   );
 
   const actionButtonClass =
-    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-semibold text-[var(--accent)]';
+    'relative z-10 inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
 
   const githubActions = isGitHub && (
     <>
-      <span
-        role="button"
-        tabIndex={0}
+      <button
+        type="button"
         aria-label={`Watch videos about ${item.title} on YouTube`}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
+        onClick={() =>
           window.open(
             `https://www.youtube.com/results?search_query=${encodeURIComponent(item.title)}`,
             '_blank',
             'noopener,noreferrer'
-          );
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            e.stopPropagation();
-            window.open(
-              `https://www.youtube.com/results?search_query=${encodeURIComponent(item.title)}`,
-              '_blank',
-              'noopener,noreferrer'
-            );
-          }
-        }}
+          )
+        }
         className={actionButtonClass}
       >
         <Play className="h-3.5 w-3.5" aria-hidden="true" />
         Videos
-      </span>
+      </button>
       {showInstallGuide && (
-        <span
-          role="button"
-          tabIndex={0}
+        <button
+          type="button"
           aria-expanded={guideOpen}
           onClick={toggleGuide}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') toggleGuide(e as unknown as React.MouseEvent);
-          }}
           className={actionButtonClass}
         >
           <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -361,18 +332,14 @@ export function FeedCard({
             className={`h-3.5 w-3.5 transition-transform ${guideOpen ? 'rotate-180' : ''}`}
             aria-hidden="true"
           />
-        </span>
+        </button>
       )}
     </>
   );
 
   const guidePanel = showInstallGuide && isGitHub && guideOpen && (
     <div
-      className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[13px] leading-[1.55] text-[var(--text-soft)]"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      }}
+      className="relative z-10 mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[13.5px] leading-[1.55] text-[var(--text-soft)]"
     >
       {guideLoading && <p>Loading install guide…</p>}
       {guide && (
@@ -392,7 +359,6 @@ export function FeedCard({
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-[var(--accent)] underline"
-              onClick={(e) => e.stopPropagation()}
             >
               Downloads (Releases)
             </a>
@@ -401,7 +367,6 @@ export function FeedCard({
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-[var(--accent)] underline"
-              onClick={(e) => e.stopPropagation()}
             >
               Full guide on GitHub
             </a>
@@ -411,21 +376,31 @@ export function FeedCard({
     </div>
   );
 
+  // Stretched-link pattern: the title link covers the card via ::after;
+  // badge/buttons/guide sit above it (relative z-10) as siblings, so no
+  // interactive element is nested inside another link.
   const cardClass =
-    'animate-card-in group rounded-2xl border border-[var(--border)] bg-[var(--surface)] transition-colors duration-150 hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
+    'animate-card-in group relative rounded-2xl border border-[var(--border)] bg-[var(--surface)] transition-colors duration-150 hover:border-[var(--accent)]/45 hover:bg-[var(--surface-hover)] focus-within:ring-2 focus-within:ring-[var(--accent)]';
+  const stretchedLink = (
+    <a
+      href={item.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={item.title}
+      className="absolute inset-0 rounded-2xl focus-visible:outline-none"
+    />
+  );
 
   if (isHero) {
     const hasImage = Boolean(item.coverImage);
     return (
-      <a
-        href={item.url}
-        target="_blank"
-        rel="noopener noreferrer"
+      <article
         style={{ animationDelay: `${delayMs}ms` }}
-        className={`${cardClass} flex flex-col self-start p-3 sm:p-4 md:col-span-2 ${
+        className={`${cardClass} flex flex-col self-start p-3 md:col-span-2 ${
           hasImage ? '' : 'border-l-4 border-l-[var(--accent)]'
         }`}
       >
+        {stretchedLink}
         {hasImage && (
           <StoryImage
             src={item.coverImage}
@@ -435,12 +410,12 @@ export function FeedCard({
             variant="hero"
           />
         )}
-        <div className={hasImage ? 'mt-3' : ''}>
+        <div className={hasImage ? 'mt-2.5' : ''}>
           {metaLine}
           {title}
           {summary}
           {topics}
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             {stats}
             {hnBadge}
             <ExternalLink
@@ -449,19 +424,18 @@ export function FeedCard({
             />
           </div>
         </div>
-      </a>
+      </article>
     );
   }
 
-  // Compact row: text left, small thumbnail right (GitHub: owner avatar).
+  // Compact row: text left, small thumbnail right (GitHub: owner avatar;
+  // Mastodon: avatar inline by the author name, no placeholder column).
   return (
-    <a
-      href={item.url}
-      target="_blank"
-      rel="noopener noreferrer"
+    <article
       style={{ animationDelay: `${delayMs}ms` }}
-      className={`${cardClass} flex gap-3 self-start p-3 sm:p-4`}
+      className={`${cardClass} flex gap-3 self-start p-3`}
     >
+      {stretchedLink}
       <div className="flex min-w-0 flex-1 flex-col">
         {metaLine}
         {isMastodon ? (
@@ -487,7 +461,7 @@ export function FeedCard({
         <span className="shrink-0 pt-0.5">
           <AvatarThumb src={item.ownerAvatar} label={item.ownerLogin} />
         </span>
-      ) : (
+      ) : isMastodon ? null : (
         <StoryImage
           src={item.coverImage}
           alt={item.title}
@@ -496,6 +470,6 @@ export function FeedCard({
           variant="compact"
         />
       )}
-    </a>
+    </article>
   );
 }

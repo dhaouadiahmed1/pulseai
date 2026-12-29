@@ -17,13 +17,13 @@
 :root, :root[data-theme="dark"] {
   --canvas: #0B0F14; --surface: #121821; --surface-hover: #171F2B; --surface-2: #1A2330;
   --border: #1E2836; --border-hover: #2C3A4E; --accent: #2DD4BF; --on-accent: #0B0F14;
-  --text: #EDF2F7; --text-2: #A9BACB; --muted: #8698AB; --text-soft: #D7E1EB; --indigo: #A5B4FC;
+  --text: #EDF2F7; --text-2: #B8C7D6; --muted: #97A9BC; --text-soft: #E2EAF2; --indigo: #A5B4FC;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
   --canvas: #F2F6F8; --surface: #FFFFFF; --surface-hover: #EAF1F4; --surface-2: #E3EDF1;
   --border: #D3DEE5; --border-hover: #AFC4D0; --accent: #0B8577; --on-accent: #FFFFFF;
-  --text: #10202B; --text-2: #3E5462; --muted: #5A707D; --text-soft: #223946; --indigo: #4F46E5;
+  --text: #10202B; --text-2: #334A59; --muted: #4C6373; --text-soft: #1B2F3D; --indigo: #4F46E5;
   color-scheme: light;
 }
 
@@ -132,7 +132,7 @@
     linear-gradient(150deg, #0b3b4d 0%, #0a2e3f 45%, #071c29 100%);
   color: #e6fff8;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
-  transition: clip-path 620ms cubic-bezier(0.7, 0, 0.2, 1);
+  transition: clip-path 480ms cubic-bezier(0.7, 0, 0.2, 1);
 }
 :root[data-theme='light'] .splash-screen {
   background:
@@ -160,7 +160,7 @@
 .splash-pulse {
   stroke-dasharray: 240;
   stroke-dashoffset: 240;
-  animation: splashDraw 950ms cubic-bezier(0.6, 0, 0.3, 1) 120ms forwards;
+  animation: splashDraw 650ms cubic-bezier(0.6, 0, 0.3, 1) 120ms forwards;
 }
 @keyframes splashDraw {
   to { stroke-dashoffset: 0; }
@@ -171,7 +171,7 @@
   letter-spacing: -0.02em;
   opacity: 0;
   transform: translateY(10px);
-  animation: splashFadeUp 520ms ease-out 620ms forwards;
+  animation: splashFadeUp 420ms ease-out 380ms forwards;
 }
 .splash-name span { color: #2dd4bf; }
 .splash-tagline {
@@ -181,7 +181,7 @@
   color: rgba(230, 255, 248, 0.72);
   opacity: 0;
   transform: translateY(8px);
-  animation: splashFadeUp 520ms ease-out 860ms forwards;
+  animation: splashFadeUp 420ms ease-out 560ms forwards;
 }
 @keyframes splashFadeUp {
   to { opacity: 1; transform: translateY(0); }

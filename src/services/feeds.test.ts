@@ -25,6 +25,8 @@ import {
   selectTodaysTop5,
   findHnDiscussion,
   hnDiscussionUrl,
+  titleSimilarity,
+  canonicalStoryUrl,
   collapseFarmedClusters,
   isTechMastodonPost,
   filterTechMastodonPosts,
@@ -762,4 +764,34 @@ test('selectTodaysTop5 excludes >48h and off-topic HN; relevance check', () => {
   assert.ok(!top.some((i) => i.id === 'hn-off'));
   assert.ok(!top.some((i) => i.id === 'stale'));
   assert.ok(top.some((i) => i.id === 'hn-ai'));
+});
+
+test('findHnDiscussion Lot 2: similar headlines match, unrelated do not', () => {
+  const verge = newsItem('v1', 'verge', 2, {
+    title: "Google's Gemini 3 leak reveals a new AI model",
+    url: 'https://www.theverge.com/news/gemini-3-leak?utm_source=rss',
+  });
+  const hnSimilar = newsItem('hn-ai:999', 'hackernews', 3, {
+    title: 'Gemini 3 leak shows Google new model',
+    url: 'https://example.com/gemini',
+  });
+  const hnUnrelated = newsItem('hn-ai:111', 'hackernews', 3, {
+    title: 'Show HN: a tiny Rust database engine',
+    url: 'https://example.com/db',
+  });
+  assert.equal(findHnDiscussion(verge, [hnUnrelated, hnSimilar])?.id, 'hn-ai:999');
+  assert.equal(findHnDiscussion(verge, [hnUnrelated]), undefined);
+  assert.ok(titleSimilarity(verge.title, hnSimilar.title) >= 0.55);
+  assert.equal(titleSimilarity(verge.title, hnUnrelated.title), 0);
+});
+
+test('canonicalStoryUrl strips scheme, www, utm, amp, trailing slash', () => {
+  assert.equal(
+    canonicalStoryUrl('http://www.theverge.com/news/story/?utm_source=x'),
+    canonicalStoryUrl('https://theverge.com/news/story/amp')
+  );
+  assert.equal(
+    canonicalStoryUrl('https://example.com/a.html'),
+    canonicalStoryUrl('https://www.example.com/a/')
+  );
 });

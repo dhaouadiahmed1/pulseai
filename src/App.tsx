@@ -80,6 +80,7 @@ export default function App() {
   const activeKeyRef = useRef<string>('ai');
   const inFlightRef = useRef<Map<string, Promise<FeedResult | null>>>(new Map());
   const preloadedCombosRef = useRef<Map<string, number>>(new Map());
+  const [preloadingKeys, setPreloadingKeys] = useState<ReadonlySet<string>>(new Set());
 
   const currentKey = getCacheKey(activeTab, githubCategory, githubMode, githubRange);
   activeKeyRef.current = currentKey;
@@ -178,46 +179,46 @@ export default function App() {
     void loadFeed(activeTab, githubCategory, githubMode, githubRange, false);
   }, [activeTab, githubCategory, githubMode, githubRange, loadFeed]);
 
-  // Preload the other tabs in the background so switching is instant
+  // True preload (Jarvis audit Lot 2): start as soon as AI News lands
+  // (idle-ish, not after a GitHub visit), prioritized categories first,
+  // short gaps. Request budget: all 5 categories = 9 search requests
+  // (android/windows/os 1 each, coding/ai 3 each), under GitHub's
+  // unauthenticated 10/min; stops at the first error/partial result.
+  const aiLoaded = Boolean(feedState['ai']);
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadFeed('social', 'android', 'new', 'week', false);
-      void loadFeed('github', 'android', 'new', 'week', false);
-    }, 1500);
-    return () => window.clearTimeout(timer);
-  }, [loadFeed]);
-
-  // Preload the other GitHub categories (same mode/range) in the
-  // background once the visible one loaded cleanly, so switching feels
-  // instant. Sequential with a pause between categories to stay well
-  // under GitHub's unauthenticated search limit (10/min); stops at the
-  // first error/partial (rate limit) result.
-  useEffect(() => {
-    if (activeTab !== 'github') return;
-    const current = feedState[currentKey] ?? getCachedFeed(currentKey);
-    if (!current || current.errors.length > 0 || current.items.length === 0) return;
+    if (!aiLoaded) return;
     const combo = `${githubMode}:${githubRange}`;
     const lastPreload = preloadedCombosRef.current.get(combo) ?? 0;
     if (Date.now() - lastPreload < 10 * 60 * 1000) return;
     preloadedCombosRef.current.set(combo, Date.now());
 
     let cancelled = false;
-    const categories: GitHubCategory[] = ['android', 'windows', 'os', 'coding', 'ai'];
-    void (async () => {
-      for (const category of categories) {
-        if (cancelled || category === githubCategory) continue;
-        const key = getCacheKey('github', category, githubMode, githubRange);
-        if (getCachedFeed(key)) continue;
-        await new Promise((resolve) => window.setTimeout(resolve, 4000));
-        if (cancelled || document.hidden) return;
-        const result = await loadFeed('github', category, githubMode, githubRange, false);
-        if (!result || result.errors.length > 0) return; // rate limit / partial: stop
-      }
-    })();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        void loadFeed('social', 'android', 'new', 'week', false);
+        const categories: GitHubCategory[] = ['ai', 'coding', 'android', 'windows', 'os'];
+        for (const category of categories) {
+          if (cancelled) return;
+          const key = getCacheKey('github', category, githubMode, githubRange);
+          if (getCachedFeed(key)) continue;
+          if (document.hidden) return;
+          setPreloadingKeys((prev) => new Set(prev).add(key));
+          const result = await loadFeed('github', category, githubMode, githubRange, false);
+          setPreloadingKeys((prev) => {
+            const next = new Set(prev);
+            next.delete(key);
+            return next;
+          });
+          if (!result || result.errors.length > 0) return; // rate limit: stop
+          await new Promise((resolve) => window.setTimeout(resolve, 1200));
+        }
+      })();
+    }, 600);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [activeTab, currentKey, feedState, githubCategory, githubMode, githubRange, loadFeed]);
+  }, [aiLoaded, githubMode, githubRange, loadFeed]);
 
   const handleRefresh = useCallback(() => {
     void loadFeed(activeTab, githubCategory, githubMode, githubRange, true);
@@ -361,7 +362,18 @@ export default function App() {
             aiSources={aiSources}
           />
 
-          {isLoading && <SkeletonGrid count={9} />}
+          {isLoading &&
+            (preloadingKeys.has(currentKey) ? (
+              <div role="status" aria-live="polite">
+                <p className="mb-3 flex items-center gap-2 text-[13px] font-medium text-[var(--text-2)]">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" aria-hidden="true" />
+                  Loading this category…
+                </p>
+                <SkeletonGrid count={3} />
+              </div>
+            ) : (
+              <SkeletonGrid count={9} />
+            ))}
 
           {showFullError && currentFeed && (
             <FullErrorState errors={currentFeed.errors} onRetry={handleRefresh} />

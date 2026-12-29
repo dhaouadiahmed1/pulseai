@@ -3,14 +3,14 @@ import { useEffect, useState } from 'react';
 /**
  * Animated startup splash, like the Duet login video AHMED sent:
  * the pulse logo draws itself, the name fades in, then a diagonal
- * wipe reveals the app. Tap to skip. Hidden after ~2.1s.
+ * wipe reveals the app. Tap to skip. Hidden after ~1.4s (shortened, Jarvis audit Lot 2).
  */
 export function SplashScreen() {
   const [phase, setPhase] = useState<'show' | 'leaving' | 'gone'>('show');
 
   useEffect(() => {
-    const leave = window.setTimeout(() => setPhase('leaving'), 1500);
-    const gone = window.setTimeout(() => setPhase('gone'), 2150);
+    const leave = window.setTimeout(() => setPhase('leaving'), 900);
+    const gone = window.setTimeout(() => setPhase('gone'), 1400);
     return () => {
       window.clearTimeout(leave);
       window.clearTimeout(gone);

@@ -53,7 +53,7 @@ export function MastodonPostsSection({ posts, nowMs }: MastodonPostsSectionProps
           Trending Posts on Mastodon
         </h2>
         <span className="font-mono text-[11px] tabular-nums text-[var(--text-2)]">
-          {posts.length} posts
+          {posts.length} post{posts.length === 1 ? '' : 's'}
         </span>
       </div>
       <div

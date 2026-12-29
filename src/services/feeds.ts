@@ -119,6 +119,7 @@ interface MastodonStatusResponse {
     display_name?: string;
     acct?: string;
     username?: string;
+    avatar?: string;
     avatar_static?: string;
     note?: string;
   };
@@ -350,9 +351,13 @@ export function parseMastodonStatuses(statuses: MastodonStatusResponse[]): FeedI
       (status.account?.acct ?? '').trim() ||
       (status.account?.username ?? '').trim() ||
       'Mastodon user';
-    const avatar = status.account?.avatar_static
-      ? safeExternalUrl(status.account.avatar_static)
-      : '#';
+    // Prefer the animated avatar, fall back to static; Mastodon's default
+    // placeholder (missing.png) renders blank, so treat it as no avatar
+    // and let the card show a small initial circle instead.
+    const rawAvatar = [status.account?.avatar, status.account?.avatar_static].find(
+      (u) => u && !/missing\.png/i.test(u)
+    );
+    const avatar = rawAvatar ? safeExternalUrl(rawAvatar) : '#';
     results.push({
       id: `mastodon:${status.id ?? url}`,
       title: displayName,
@@ -869,24 +874,77 @@ export function hnDiscussionUrl(item: FeedItem): string {
     : item.url;
 }
 
+const TITLE_STOPWORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'for', 'with',
+  'is', 'are', 'was', 'were', 'be', 'been', 'it', 'its', 'this', 'that',
+  'as', 'at', 'by', 'from', 'after', 'over', 'into', 'about', 'how',
+  'why', 'what', 'when', 'new', 'says', 'say', 'just', 'more', 'than',
+  'will', 'can', 'could', 'has', 'have', 'had', 'not', 'but', 'you',
+  'your', 'we', 'they', 'he', 'she', 'his', 'her', 'their', 'our',
+]);
+
+/** Significant title tokens for similarity matching (stopwords removed). */
+export function titleTokens(title: string): Set<string> {
+  return new Set(
+    normalizedTitleKey(title)
+      .split(' ')
+      .filter((t) => t.length > 1 && !TITLE_STOPWORDS.has(t))
+  );
+}
+
+/**
+ * Title similarity 0..1: max of Jaccard and containment of the smaller
+ * token set, so "Gemini 3 leak" matches "Google's Gemini 3 leak reveals
+ * new model" while unrelated stories sharing a word or two do not.
+ */
+export function titleSimilarity(a: string, b: string): number {
+  const ta = titleTokens(a);
+  const tb = titleTokens(b);
+  if (ta.size === 0 || tb.size === 0) return 0;
+  let shared = 0;
+  for (const t of ta) if (tb.has(t)) shared += 1;
+  if (shared < 2) return 0;
+  const jaccard = shared / (ta.size + tb.size - shared);
+  const containment = shared / Math.min(ta.size, tb.size);
+  return Math.max(jaccard, containment * 0.9);
+}
+
+/** Canonical URL key for cross-source matching (scheme/www/amp/utm off). */
+export function canonicalStoryUrl(rawUrl: string): string {
+  return normalizeUrl(rawUrl)
+    .replace(/^https?:\/\//, '')
+    .replace(/\/(amp|amp\/|output=1)$/, '')
+    .replace(/\.(html|htm)$/, '');
+}
+
 /**
  * "Also discussed on Hacker News": match a non-HN story against HN items
- * already loaded (AI News HN source / Social front page) by URL or title.
- * No extra fetches.
+ * already loaded (AI News HN source / Social front page). Exact canonical
+ * URL first, then title similarity (headlines differ between publisher
+ * and HN submitter — exact-title matching found only 1/60, Jarvis audit
+ * Lot 2). No extra fetches.
  */
 export function findHnDiscussion(
   item: FeedItem,
   hnItems: FeedItem[]
 ): FeedItem | undefined {
   if (item.source === 'hackernews') return undefined;
-  const urlKey = normalizeUrl(item.url);
-  const titleKey = normalizedTitleKey(item.title);
-  return hnItems.find(
-    (hn) =>
-      hn.source === 'hackernews' &&
-      ((urlKey && normalizeUrl(hn.url) === urlKey) ||
-        (titleKey && normalizedTitleKey(hn.title) === titleKey))
-  );
+  const candidates = hnItems.filter((hn) => hn.source === 'hackernews');
+  const urlKey = canonicalStoryUrl(item.url);
+  const byUrl = urlKey
+    ? candidates.find((hn) => canonicalStoryUrl(hn.url) === urlKey)
+    : undefined;
+  if (byUrl) return byUrl;
+  let best: FeedItem | undefined;
+  let bestScore = 0;
+  for (const hn of candidates) {
+    const score = titleSimilarity(item.title, hn.title);
+    if (score > bestScore) {
+      bestScore = score;
+      best = hn;
+    }
+  }
+  return bestScore >= 0.55 ? best : undefined;
 }
 
 export function combineAiNews(itemLists: FeedItem[][]): FeedItem[] {

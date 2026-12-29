@@ -65,9 +65,13 @@ export function formatRelativeTime(timestampMs: number, nowMs: number = Date.now
 
 export function formatClockTime(timestampMs: number): string {
   if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '';
+  // Explicitly the viewer's local timezone (Africa/Tunis for AHMED),
+  // 24h HH:MM — never UTC (Jarvis audit Lot 2).
   return new Intl.DateTimeFormat(undefined, {
-    hour: 'numeric',
+    hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   }).format(new Date(timestampMs));
 }
 
