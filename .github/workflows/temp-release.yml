@@ -22,7 +22,7 @@ jobs:
         with:
           tag_name: v1.0.39
           name: PulseAI v1.0.39
-          target_commitish: 1d428d5
+          target_commitish: 1d428d59be74b5d455e6464c5c2f9546e4cc9523
           body: |
             ## PulseAI v1.0.39
 
