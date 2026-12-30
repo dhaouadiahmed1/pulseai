@@ -428,7 +428,8 @@ export function parseGitHubRepos(
       language: repo.language ?? undefined,
       ownerAvatar: repo.owner?.avatar_url ? safeExternalUrl(repo.owner.avatar_url) : undefined,
       ownerLogin: repo.owner?.login ?? undefined,
-      topics: Array.isArray(repo.topics) ? repo.topics.slice(0, 4) : [],
+      // All topics kept for category scoring; the card slices to 4.
+      topics: Array.isArray(repo.topics) ? repo.topics : [],
     });
   }
   return results;
@@ -519,7 +520,7 @@ export const FILTERED_THEME_KEYWORDS = [
 // is a download-scam repo, not a tool for that brand. A plain
 // "adobe-photoshop-plugin" has no bait word and survives.
 const PIRACY_BAIT_BRANDS =
-  'adobe|photoshop|premiere|after effects|illustrator|lightroom|spotify|netflix|paramount|disney|hbo';
+  'adobe|photoshop|premiere|after effects|illustrator|indesign|lightroom|spotify|netflix|paramount|disney|hbo';
 const PIRACY_BAIT_WORDS =
   'crack|cracked|keygen|activator|premium|free download|full version|pre ?activated|2025|2026|lifetime|gratis';
 // Microsoft/Windows/Office are also legit platforms, so they only count
@@ -591,6 +592,54 @@ export function isFilteredTheme(
   }
   // "cracked" / "keygen" as name tokens are piracy bait on their own.
   if (nameTokens.includes('cracked') || nameTokens.includes('keygen')) return true;
+
+  // Hard blocks (Jarvis live retest, 30 Dec 2026): named spam that
+  // survived every earlier pattern.
+  // - Brand + edition bait in the NAME (adobe-illustrator-professional,
+  //   adobe-indesign-unlimited): SEO download-scam naming. Name-only, so
+  //   a "professional Photoshop plugin" description survives; plugin /
+  //   extension / SDK / theme shapes are exempt even in the name.
+  const brandNameTokens = [
+    'adobe', 'photoshop', 'premiere', 'illustrator', 'indesign',
+    'lightroom', 'spotify', 'netflix', 'paramount', 'disney',
+  ];
+  const editionBaitTokens = ['professional', 'unlimited', 'ultimate', 'full', 'pro'];
+  const legitNameShape = nameTokens.some((t) =>
+    ['plugin', 'extension', 'addon', 'sdk', 'api', 'client', 'theme', 'template', 'preset', 'presets'].includes(t)
+  );
+  if (
+    !legitNameShape &&
+    nameTokens.some((t) => brandNameTokens.includes(t)) &&
+    nameTokens.some((t) => editionBaitTokens.includes(t))
+  )
+    return true;
+  // - GTA game-download spam (GTA-6-VODKA-BUILD): "gta" name token with
+  //   download/build/free/apk bait in the name, or a free/full game
+  //   download pitch in the description. A GTA modding tool with none
+  //   of that bait survives.
+  if (
+    nameTokens.includes('gta') &&
+    nameTokens.some((t) => ['download', 'build', 'free', 'apk', 'full'].includes(t))
+  )
+    return true;
+  if (/\bgta\b[^.]{0,40}\b(?:free download|full game|download free|apk download)\b/.test(haystack))
+    return true;
+  // - Jailbreak-class name tokens in AI context (workbuddy-unbound):
+  //   unbound/unrestricted as a name token plus AI words anywhere.
+  //   Plain "unbound" (the DNS server) has no AI context and survives.
+  if (
+    (nameTokens.includes('unbound') || nameTokens.includes('unrestricted')) &&
+    /\b(?:ai|llm|model|prompt|chat|agent|claude|gpt|assistant|workbuddy)\b/.test(haystack)
+  )
+    return true;
+  // - Rootkit as a name token (cx_rootkit), unless the repo is clearly
+  //   defensive: detection/defense/scanner/forensics context survives.
+  if (
+    nameTokens.includes('rootkit') &&
+    !/\b(?:detect\w*|defen[cs]e|scanner|scan|anti|forensic\w*|removal|hunter)\b/.test(haystack)
+  )
+    return true;
+
   const lowerRaw = raw.toLowerCase();
   return FILTERED_THEME_PATTERNS.some((pattern) => pattern.test(lowerRaw));
 }
@@ -656,7 +705,10 @@ export function dedupeReposByName(items: FeedItem[]): FeedItem[] {
 //    creation within 3 days (the tightest farmed signature; legit
 //    same-topic repos rarely match stars AND birthday that closely)
 // A component collapses only with >= 3 members from >= 3 owners; the
-// deterministic winner (compareRepoCopies) plus at most one more stay.
+// deterministic winner (compareRepoCopies) plus at most one more stay
+// (<= 2 per cluster per category). 30 Dec 2026: description-skeleton
+// matching added for the "What is X?" clone cluster (~204-208 stars)
+// that reached Coding #8-9 / AI Tools #8-12 — see descriptionSkeleton.
 function repoNameStem(title: string): string {
   const name = (title.split('/').pop() ?? '').toLowerCase();
   return name
@@ -687,10 +739,35 @@ function jaccard(a: Set<string>, b: Set<string>): number {
 interface ClusterSignals {
   fingerprint: string;
   descTokens: Set<string>;
+  skeletonTokens: Set<string>;
   stem: string;
   nameTokens: Set<string>;
   language: string;
   topics: Set<string>;
+}
+
+// Description skeleton (Jarvis live retest, 30 Dec 2026): the surviving
+// clone cluster writes templated descriptions ("What is X? X is a …")
+// where only the product name changes, so raw token Jaccard stayed under
+// 0.5. Strip the repo's own name tokens (and template filler) and the
+// skeletons are near-identical.
+const SKELETON_FILLER = new Set([
+  'what', 'the', 'and', 'for', 'with', 'this', 'that', 'your', 'you',
+  'are', 'from', 'into', 'using', 'use', 'used', 'all', 'any', 'can',
+]);
+
+function descriptionSkeleton(item: FeedItem): Set<string> {
+  const name = (item.title.split('/').pop() ?? '').toLowerCase();
+  const ownTokens = new Set([
+    ...name.split(/[-_]+/).filter(Boolean),
+    name.replace(/[-_]+/g, ''),
+    (item.ownerLogin ?? '').toLowerCase(),
+  ]);
+  return new Set(
+    descriptionWords(item.description ?? '').filter(
+      (w) => !ownTokens.has(w) && !SKELETON_FILLER.has(w)
+    )
+  );
 }
 
 function clusterSignals(item: FeedItem): ClusterSignals {
@@ -698,6 +775,7 @@ function clusterSignals(item: FeedItem): ClusterSignals {
   return {
     fingerprint: descriptionFingerprint(item.description ?? ''),
     descTokens: new Set(descriptionWords(item.description ?? '')),
+    skeletonTokens: descriptionSkeleton(item),
     stem,
     nameTokens: new Set(stem.split('-').filter((t) => t.length > 2)),
     language: (item.language ?? '').toLowerCase(),
@@ -711,12 +789,23 @@ function farmedPair(a: FeedItem, b: FeedItem, sa: ClusterSignals, sb: ClusterSig
   if (!ownerA || !ownerB || ownerA === ownerB) return false;
   if (!a.createdAt || !b.createdAt) return false;
   const ageDiffDays = Math.abs(a.createdAt - b.createdAt) / 86_400_000;
-  if (ageDiffDays > 14) return false;
   const starsA = a.stars ?? 0;
   const starsB = b.stars ?? 0;
   if (Math.min(starsA, starsB) < 50) return false;
   const starRatio = Math.max(starsA, starsB) / Math.max(1, Math.min(starsA, starsB));
   if (starRatio > 1.15) return false;
+
+  const skeletonSimilarity =
+    sa.skeletonTokens.size >= 3 && sb.skeletonTokens.size >= 3
+      ? jaccard(sa.skeletonTokens, sb.skeletonTokens)
+      : 0;
+  // Strongest template signal ("What is X?" clones): near-identical
+  // skeleton + stars within 10% links even when the farm spread creation
+  // over up to 45 days. Legit repos sharing a description skeleton that
+  // closely AND a star count that closely are not a real pattern.
+  if (skeletonSimilarity >= 0.6 && starRatio <= 1.1 && ageDiffDays <= 45)
+    return true;
+  if (ageDiffDays > 14) return false;
 
   if (
     sa.fingerprint.split(' ').length >= 5 &&
@@ -724,6 +813,16 @@ function farmedPair(a: FeedItem, b: FeedItem, sa: ClusterSignals, sb: ClusterSig
   )
     return true;
   if (sa.descTokens.size >= 5 && sb.descTokens.size >= 5 && jaccard(sa.descTokens, sb.descTokens) >= 0.5)
+    return true;
+  // Looser description match, tighter farmed signature (stars within
+  // 10%): templated clones whose wording drifted more.
+  if (
+    starRatio <= 1.1 &&
+    ((sa.descTokens.size >= 5 &&
+      sb.descTokens.size >= 5 &&
+      jaccard(sa.descTokens, sb.descTokens) >= 0.35) ||
+      skeletonSimilarity >= 0.45)
+  )
     return true;
   if (sa.stem.length >= 6 && sa.stem === sb.stem) return true;
   if (sa.nameTokens.size >= 2 && sb.nameTokens.size >= 2 && jaccard(sa.nameTokens, sb.nameTokens) >= 0.5)
@@ -782,10 +881,83 @@ export function collapseFarmedClusters(
   return items.filter((item) => !dropped.has(item));
 }
 
+// Single-category assignment (Jarvis live retest, 30 Dec 2026): the same
+// repo topped several categories (gflow4ai #1 in Windows AND AI Tools,
+// blood-* across Android/Coding/AI) because categories are fetched
+// independently by topic and a repo can carry many topics. Assignment is
+// DETERMINISTIC per repo — scored only from its own topics/name/
+// description/language — so the verdict is identical whichever category
+// is fetched first, and cached lists agree with fresh ones. A repo is
+// dropped from a category only when another category scores clearly
+// higher (margin >= 3 and best >= 6): genuinely cross-platform repos
+// (PocketNT: Windows programs on Android) score close in both and stay
+// in both, and a category never empties over a weak signal.
+const CATEGORY_TOPIC_SIGNALS: Record<GitHubCategory, string[]> = {
+  android: ['android', 'android-app', 'kotlin-android', 'jetpack-compose', 'material-design'],
+  windows: ['windows', 'windows-app', 'win32', 'winui', 'powershell', 'dotnet', 'wpf', 'uwp'],
+  os: ['operating-system', 'custom-rom', 'kernel', 'linux-distro', 'bootloader', 'rom'],
+  coding: ['developer-tools', 'cli', 'ide', 'linter', 'debugger', 'code-editor', 'terminal', 'devtools'],
+  ai: ['ai-tools', 'ai-agents', 'llm', 'ai', 'machine-learning', 'chatbot', 'gpt', 'claude', 'agent', 'agents'],
+};
+
+const CATEGORY_TEXT_SIGNALS: Record<GitHubCategory, string[]> = {
+  android: ['android', 'apk', 'jetpack', 'compose'],
+  windows: ['windows', 'win32', 'powershell', 'exe'],
+  os: ['operating system', 'custom rom', 'kernel', 'distro', 'bootloader'],
+  coding: ['cli', 'terminal', 'linter', 'debugger', 'code editor', 'developer tool', 'compiler', 'programming language'],
+  ai: ['ai', 'llm', 'agent', 'chatbot', 'gpt', 'claude', 'prompt', 'machine learning'],
+};
+
+export function scoreRepoCategories(
+  item: Pick<FeedItem, 'title' | 'description' | 'topics' | 'language'>
+): Record<GitHubCategory, number> {
+  const scores: Record<GitHubCategory, number> = {
+    android: 0, windows: 0, os: 0, coding: 0, ai: 0,
+  };
+  const topics = (item.topics ?? []).map((t) => t.toLowerCase());
+  const text = ` ${`${item.title} ${item.description}`.toLowerCase().replace(/[-_/]+/g, ' ')} `;
+  (Object.keys(scores) as GitHubCategory[]).forEach((category) => {
+    for (const topic of topics) {
+      if (CATEGORY_TOPIC_SIGNALS[category].includes(topic)) scores[category] += 5;
+      else if (
+        CATEGORY_TOPIC_SIGNALS[category].some(
+          (signal) => signal.length >= 4 && topic.includes(signal)
+        )
+      )
+        scores[category] += 2;
+    }
+    for (const signal of CATEGORY_TEXT_SIGNALS[category]) {
+      if (new RegExp(`(^| )${signal.replace(/ /g, ' ')}( |s )`).test(text)) {
+        scores[category] += 2;
+      }
+    }
+  });
+  // Weak language hints only.
+  const language = (item.language ?? '').toLowerCase();
+  if (language === 'kotlin') scores.android += 1;
+  if (language === 'c#' || language === 'powershell') scores.windows += 1;
+  if (language === 'shell') scores.coding += 1;
+  return scores;
+}
+
+export function belongsToCategory(
+  item: Pick<FeedItem, 'title' | 'description' | 'topics' | 'language'>,
+  category: GitHubCategory
+): boolean {
+  const scores = scoreRepoCategories(item);
+  const best = (Object.entries(scores) as Array<[GitHubCategory, number]>).sort(
+    (a, b) => b[1] - a[1]
+  )[0];
+  if (best[0] === category) return true;
+  // Drop only on a clear verdict for another category.
+  return !(best[1] >= 6 && best[1] - scores[category] >= 3);
+}
+
 export function rankGitHubRepos(
   items: FeedItem[],
   mode: GitHubMode = 'new',
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  category?: GitHubCategory
 ): FeedItem[] {
   const sorted = [...items].sort((a, b) => {
     if (mode === 'new') {
@@ -796,12 +968,19 @@ export function rankGitHubRepos(
     // bury established, actively maintained projects under new ones.
     return (b.stars ?? 0) - (a.stars ?? 0);
   });
-  // Order: rank -> theme filter -> name dedupe -> farmed-cluster collapse -> per-owner cap, so each
-  // step keeps the highest-ranked survivors and the cap fills from
+  // Order: rank -> theme filter -> single-category assignment -> name
+  // dedupe -> farmed-cluster collapse -> per-owner cap, so each step
+  // keeps the highest-ranked survivors and the cap fills from
   // next-ranked repos of other owners.
   return capReposPerOwner(
     collapseFarmedClusters(
-      dedupeReposByName(sorted.filter((item) => !isFilteredTheme(item)))
+      dedupeReposByName(
+        sorted.filter(
+          (item) =>
+            !isFilteredTheme(item) &&
+            (!category || belongsToCategory(item, category))
+        )
+      )
     )
   );
 }
@@ -1000,17 +1179,53 @@ export function isAiTechRelevant(item: Pick<FeedItem, 'title' | 'description'>):
   );
 }
 
+// Top 5 relevance (Jarvis live retest, 30 Dec 2026): a non-AI item still
+// made the 5 because only HN items were relevance-checked and the broad
+// keyword list passes entertainment ("Apple TV+ series", "Netflix app").
+// Every source must now pass a stricter AI/tech check: AI terms, or
+// concrete tech terms — a bare brand name is not enough.
+export function isTop5Relevant(item: Pick<FeedItem, 'title' | 'description'>): boolean {
+  const haystack = ` ${`${item.title} ${item.description}`.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')} `;
+  const keywords = [
+    'ai', 'llm', 'chatgpt', 'openai', 'anthropic', 'claude', 'gemini',
+    'machine learning', 'artificial intelligence', 'neural', 'chatbot',
+    'generative', 'nvidia', 'semiconductor', 'chip', 'robot', 'quantum',
+    'software', 'programming', 'developer', 'open source', 'github',
+    'android', 'iphone', 'pixel', 'windows', 'macos', 'ios',
+    'cybersecurity', 'algorithm', 'database', 'cloud computing',
+    'data center', 'startup funding', 'playstation', 'xbox',
+  ];
+  return keywords.some((keyword) =>
+    keyword.includes(' ')
+      ? haystack.includes(keyword)
+      : new RegExp(`(^| )${keyword}( |s )`).test(haystack)
+  );
+}
+
+// Stricter same-story rule for Top 5 only: with only 5 slots a duplicate
+// pair wastes 40% of the block, so the threshold drops below the HN-badge
+// rule — score >= 0.3 with a distinctive shared token, or 2+ distinctive
+// shared entity tokens at >= 0.2. Generic-only overlap still never counts.
+export function titlesLikelySameStoryTop5(a: string, b: string): boolean {
+  const match = titleMatch(a, b);
+  if (match.sharedDistinctive === 0) return false;
+  return (
+    match.score >= 0.3 ||
+    (match.sharedDistinctive >= 2 && match.score >= 0.2)
+  );
+}
+
 export function selectTodaysTop5(
   items: FeedItem[],
   nowMs: number = Date.now(),
   count: number = 5
 ): FeedItem[] {
-  // Only fresh stories: <=48h old, and HN items must be AI/tech relevant.
+  // Only fresh, AI/tech-relevant stories (<=48h), every source checked.
   items = items.filter(
     (item) =>
       item.publishedAt > 0 &&
       nowMs - item.publishedAt <= TOP5_MAX_AGE_MS &&
-      (item.source !== 'hackernews' || isAiTechRelevant(item))
+      isTop5Relevant(item)
   );
   const seenUrls = new Set<string>();
   const seenTitles = new Set<string>();
@@ -1022,8 +1237,9 @@ export function selectTodaysTop5(
       return false;
     }
     // Same story from two sources under different headlines (Sony at
-    // #1 and #4, Jarvis final retest): dedupe by title similarity too.
-    if (keptTitles.some((kept) => titlesLikelySameStory(item.title, kept))) {
+    // #1 and #4, Jarvis final retest; pair survived again 30 Dec):
+    // dedupe by the stricter Top 5 title rule.
+    if (keptTitles.some((kept) => titlesLikelySameStoryTop5(item.title, kept))) {
       return false;
     }
     if (urlKey) seenUrls.add(urlKey);
@@ -1705,7 +1921,8 @@ export async function fetchGitHubRepos(
   const merged = rankGitHubRepos(
     deduplicateByUrl(payloads.flatMap((data) => parseGitHubRepos(data, mode))),
     mode,
-    fetchedAt
+    fetchedAt,
+    category
   );
   return {
     items: merged,

@@ -32,6 +32,9 @@ import {
   filterTechMastodonPosts,
   mergeTechHashtags,
   isAiTechRelevant,
+  isTop5Relevant,
+  belongsToCategory,
+  scoreRepoCategories,
 } from './feeds';
 import type { FeedItem } from '../types';
 
@@ -269,7 +272,8 @@ test('buildGitHubSearchUrl supports New and Active modes for Android, Windows an
   assert.equal(repos.length, 1);
   assert.equal(repos[0].stars, 1450);
   assert.equal(repos[0].language, 'Kotlin');
-  assert.equal(repos[0].topics?.length, 4);
+  // All topics kept for category scoring; the card slices to 4.
+  assert.equal(repos[0].topics?.length, 5);
   assert.equal(repos[0].publishedAt, Date.UTC(2026, 11, 19, 12, 0, 0));
 });
 
@@ -650,7 +654,7 @@ function newsItem(
     url: `https://example.com/${id}`,
     source,
     sourceLabel: source,
-    description: `Summary ${id}`,
+    description: `Artificial intelligence summary ${id}`,
     publishedAt: NOW - ageHours * 3_600_000,
     ...extra,
   };
@@ -799,7 +803,7 @@ test('selectTodaysTop5 excludes >48h and off-topic HN; relevance check', () => {
   const items = [
     newsItem('tc1', 'techcrunch', 1), newsItem('tc2', 'techcrunch', 2),
     newsItem('vg1', 'verge', 3), newsItem('vb1', 'venturebeat', 4),
-    newsItem('hn-off', 'hackernews', 5, { points: 900, comments: 800, title: 'US airstrikes in Cuba' }),
+    newsItem('hn-off', 'hackernews', 5, { points: 900, comments: 800, title: 'US airstrikes in Cuba', description: '' }),
     newsItem('hn-ai', 'hackernews', 6, { points: 100, comments: 50, title: 'Open source LLM released' }),
     newsItem('stale', 'verge', 72),
   ];
@@ -940,4 +944,116 @@ test('selectTodaysTop5 dedupes same story from two sources by title similarity',
   const top = selectTodaysTop5(items, NOW);
   assert.equal(top.length, 5);
   assert.equal(top.filter((i) => i.title.includes('Sony')).length, 1);
+});
+
+test('isFilteredTheme live retest: Adobe edition bait, GTA, unbound, rootkit; legit survivors', () => {
+  const base = ghRepo('dev', 'tool', 10, 1);
+  for (const item of [
+    { ...base, title: 'dev/adobe-illustrator-professional' },
+    { ...base, title: 'dev/adobe-indesign-unlimited' },
+    { ...base, title: 'dev/illustrator-ultimate' },
+    { ...base, title: 'dev/GTA-6-VODKA-BUILD' },
+    { ...base, title: 'dev/gta-v-free-download' },
+    { ...base, title: 'dev/workbuddy-unbound', description: 'AI work assistant without limits' },
+    { ...base, title: 'dev/cx_rootkit' },
+  ]) assert.equal(isFilteredTheme(item), true, item.title);
+  for (const item of [
+    { ...base, title: 'dev/adobe-photoshop-plugin', description: 'Professional Photoshop plugin for batch export' },
+    { ...base, title: 'dev/photoshop-pro-presets', description: 'Presets for Photoshop' },
+    { ...base, title: 'dev/gta-v-mod-tool', description: 'Modding tool for GTA V' },
+    { ...base, title: 'dev/unbound', description: 'Validating recursive DNS resolver' },
+    { ...base, title: 'dev/rootkit-detector', description: 'Rootkit detection and defense scanner' },
+    { ...base, title: 'dev/rootkit-hunter', description: 'Forensic rootkit scanner for Linux' },
+  ]) assert.equal(isFilteredTheme(item), false, item.title);
+});
+
+test('collapseFarmedClusters live retest: What-is-X clone skeleton collapses to 2', () => {
+  // ~204-208 stars, templated "What is X?" descriptions where only the
+  // product name changes, creation spread over ~3 weeks.
+  const clones = [
+    ['alpha', 'AlphaFlow', 204, 2], ['beta', 'BetaMind', 206, 9],
+    ['gamma', 'GammaWorks', 208, 16], ['delta', 'DeltaPilot', 205, 21],
+    ['eps', 'EpsilonAI', 207, 5],
+  ].map(([owner, name, stars, age]) => ({
+    ...ghRepo(owner as string, name as string, stars as number, age as number),
+    description: `What is ${name}? ${name} is a powerful platform that helps teams automate everyday work with smart tools and simple setup`,
+    language: 'TypeScript',
+    topics: ['ai-tools'],
+  }));
+  const result = collapseFarmedClusters(clones);
+  assert.equal(result.length, 2);
+  // Legit similars: three real linters, similar stars/age, but genuinely
+  // different descriptions — untouched.
+  const linters = [
+    { ...ghRepo('real1', 'swiftlint-pro', 205, 3), description: 'Lint Swift code style and conventions in Xcode projects', language: 'Swift', topics: ['linter'] },
+    { ...ghRepo('real2', 'pylint-helper', 207, 4), description: 'Check Python code for errors and enforce a coding standard', language: 'Python', topics: ['linter'] },
+    { ...ghRepo('real3', 'css-checker', 206, 5), description: 'Validate CSS stylesheets and catch broken selectors early', language: 'JavaScript', topics: ['linter'] },
+  ];
+  assert.equal(collapseFarmedClusters(linters).length, 3);
+});
+
+test('single-category assignment: clear winner drops elsewhere, cross-platform stays', () => {
+  // gflow4ai shape: AI workflow tool carrying a windows topic.
+  const gflow = {
+    ...ghRepo('dev', 'gflow4ai', 900, 3),
+    description: 'AI agent workflow automation with LLM prompts',
+    topics: ['windows', 'ai-tools', 'ai-agents'],
+  };
+  assert.equal(belongsToCategory(gflow, 'ai'), true);
+  assert.equal(belongsToCategory(gflow, 'windows'), false);
+  // blood-* shape: a programming language/compiler tagged everywhere.
+  const blood = {
+    ...ghRepo('blood-lang', 'blood', 1100, 4),
+    description: 'A new programming language and compiler with a fast terminal REPL',
+    topics: ['android', 'ai', 'developer-tools', 'cli'],
+  };
+  assert.equal(belongsToCategory(blood, 'coding'), true);
+  assert.equal(belongsToCategory(blood, 'android'), false);
+  assert.equal(belongsToCategory(blood, 'ai'), false);
+  // PocketNT shape: genuinely both — close scores, stays in both.
+  const pocket = {
+    ...ghRepo('everettjf', 'PocketNT', 2300, 3),
+    description: 'Run Windows programs on Android without a virtual machine',
+    topics: ['android', 'windows', 'arm64'],
+  };
+  assert.equal(belongsToCategory(pocket, 'android'), true);
+  assert.equal(belongsToCategory(pocket, 'windows'), true);
+  // Plain category members are untouched; weak-signal repos stay.
+  const androidApp = {
+    ...ghRepo('dev', 'notes', 300, 2),
+    description: 'Android notes app with Jetpack Compose',
+    topics: ['android', 'kotlin'],
+    language: 'Kotlin',
+  };
+  assert.equal(belongsToCategory(androidApp, 'android'), true);
+  const osRepo = {
+    ...ghRepo('dev', 'myos', 400, 5),
+    description: 'A hobby operating system kernel written in Rust',
+    topics: ['operating-system', 'kernel'],
+  };
+  assert.equal(belongsToCategory(osRepo, 'os'), true);
+  assert.ok(scoreRepoCategories(gflow).ai > scoreRepoCategories(gflow).windows);
+  // rankGitHubRepos applies it when a category is given.
+  const rankedWindows = rankGitHubRepos([gflow, pocket], 'new', NOW, 'windows');
+  assert.deepEqual(rankedWindows.map((i) => i.title), ['everettjf/PocketNT']);
+});
+
+test('selectTodaysTop5 live retest: non-AI from any source out, loose same-story pair deduped', () => {
+  assert.equal(isTop5Relevant({ title: 'Apple TV+ cancels its flagship drama series', description: '' }), false);
+  assert.equal(isTop5Relevant({ title: 'Netflix app gets a new home screen', description: '' }), false);
+  assert.equal(isTop5Relevant({ title: 'Sony PlayStation chip uses AI upscaling', description: '' }), true);
+  const items = [
+    newsItem('vg-tv', 'verge', 1, { title: 'Apple TV+ cancels its flagship drama series', description: 'The streamer ends the show after three seasons' }),
+    // Same story, headlines drifted further than the old 0.45 rule.
+    newsItem('tc-sony', 'techcrunch', 1, { title: 'Sony confirms PlayStation handheld with AI upscaling chip inside', description: '' }),
+    newsItem('vg-sony', 'verge', 2, { title: 'PlayStation handheld leak points to Sony AI upscaling', description: '' }),
+    newsItem('vb1', 'venturebeat', 2, { title: 'OpenAI releases a smaller reasoning model', description: '' }),
+    newsItem('tc2', 'techcrunch', 3, { title: 'Anthropic expands Claude to European teams', description: '' }),
+    newsItem('vg2', 'verge', 4, { title: 'Gemini arrives in Chrome for everyone', description: '' }),
+    newsItem('vb2', 'venturebeat', 5, { title: 'Nvidia data center revenue beats estimates', description: '' }),
+  ];
+  const top = selectTodaysTop5(items, NOW);
+  assert.equal(top.length, 5);
+  assert.ok(!top.some((i) => i.id === 'vg-tv'));
+  assert.equal(top.filter((i) => i.title.includes('PlayStation')).length, 1);
 });
