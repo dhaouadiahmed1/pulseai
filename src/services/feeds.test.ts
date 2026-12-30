@@ -650,7 +650,7 @@ function newsItem(
 ): FeedItem {
   return {
     id,
-    title: `Story ${id}`,
+    title: `${id} AI model update`,
     url: `https://example.com/${id}`,
     source,
     sourceLabel: source,
@@ -671,7 +671,7 @@ test('selectTodaysTop5 mixes sources, prefers recent + HN engagement, dedupes', 
     // Older but heavily discussed on HN: engagement lifts it into the 5.
     newsItem('hn1', 'hackernews', 20, { points: 400, comments: 300, title: 'New AI model beats benchmarks' }),
     // Same story as tc1 under a tracking URL: deduped away.
-    { ...newsItem('dup', 'verge', 0), title: 'Story tc1', url: 'https://example.com/tc1?utm_source=x' },
+    { ...newsItem('dup', 'verge', 0), title: 'tc1 AI model update', url: 'https://example.com/tc1?utm_source=x' },
     newsItem('old', 'verge', 96),
   ];
   const top = selectTodaysTop5(items, NOW);
@@ -1056,4 +1056,66 @@ test('selectTodaysTop5 live retest: non-AI from any source out, loose same-story
   assert.equal(top.length, 5);
   assert.ok(!top.some((i) => i.id === 'vg-tv'));
   assert.equal(top.filter((i) => i.title.includes('PlayStation')).length, 1);
+});
+
+test('small lot 30 Dec: rootkit exemption narrowed, premium-free pitch, survivors', () => {
+  const base = ghRepo('dev', 'tool', 10, 1);
+  for (const item of [
+    // Anti-cheat-bypass pitch: bare "anti" no longer exempts a rootkit.
+    { ...base, title: 'dev/cx_rootkit', description: 'Anti-cheat bypass rootkit, undetected scan evasion' },
+    { ...base, title: 'dev/cxrootkit', description: 'Kernel rootkit for game cheating' },
+    { ...base, title: 'dev/1-wave', description: 'Watch movies and series premium free in HD' },
+    { ...base, title: 'dev/1-play', description: 'Premium free streaming app, download now' },
+  ]) assert.equal(isFilteredTheme(item), true, item.title);
+  for (const item of [
+    { ...base, title: 'dev/rootkit-detector', description: 'Rootkit detection and defense scanner' },
+    { ...base, title: 'dev/anti-rootkit', description: 'Anti-rootkit scanner for Linux' },
+    { ...base, title: 'dev/notes', description: 'Open source notes app; all premium features are free and self-hosted' },
+    { ...base, title: 'dev/saas-kit', description: 'Premium free tier for small teams' },
+  ]) assert.equal(isFilteredTheme(item), false, item.title);
+});
+
+test('small lot 30 Dec: stricter one-category, foreign-platform drops, PocketNT stays', () => {
+  const base = ghRepo('dev', 'tool', 100, 2);
+  // Windows SSH client with a stuffed android topic: out of Android.
+  const winSsh = { ...base, title: 'dev/win-ssh', description: 'SSH client for Windows with terminal tabs', topics: ['windows', 'android'] };
+  assert.equal(belongsToCategory(winSsh, 'android'), false);
+  assert.equal(belongsToCategory(winSsh, 'windows'), true);
+  // macOS/Linux repo in Android.
+  const macLinux = { ...base, title: 'dev/menubar', description: 'Menu bar app for macOS and Linux', topics: ['android', 'macos', 'linux'] };
+  assert.equal(belongsToCategory(macLinux, 'android'), false);
+  // Apple toolchain in Windows.
+  const appleTool = { ...base, title: 'dev/xctool', description: 'Apple developer toolchain helpers for macOS and Xcode', topics: ['windows', 'xcode', 'developer-tools'] };
+  assert.equal(belongsToCategory(appleTool, 'windows'), false);
+  // cancut shape: AI video editor tagged android+windows+ai.
+  const cancut = { ...base, title: 'dev/cancut', description: 'AI video editor for Android with LLM captions', topics: ['android', 'windows', 'ai-tools'] };
+  assert.equal(belongsToCategory(cancut, 'windows'), false);
+  // PocketNT cross-platform exception unchanged.
+  const pocket = { ...base, title: 'everettjf/PocketNT', description: 'Run Windows programs on Android without a virtual machine', topics: ['android', 'windows', 'arm64'] };
+  assert.equal(belongsToCategory(pocket, 'android'), true);
+  assert.equal(belongsToCategory(pocket, 'windows'), true);
+  // Custom OS protection: weak-signal OS repo stays.
+  const osRepo = { ...base, title: 'dev/myos', description: 'A hobby operating system kernel in Rust', topics: ['operating-system', 'kernel', 'cli'] };
+  assert.equal(belongsToCategory(osRepo, 'os'), true);
+});
+
+test('small lot 30 Dec: Top 5 entity dedupe (Alexandr Wang pair) + tighter relevance', () => {
+  // Partly-non-AI: entertainment title with incidental AI in description.
+  assert.equal(isTop5Relevant({ title: 'PlayStation game release date announced', description: 'The studio used AI tools in development' }), false);
+  assert.equal(isTop5Relevant({ title: 'Flagship drama series cancelled after three seasons', description: 'An AI subplot divided fans' }), false);
+  assert.equal(isTop5Relevant({ title: 'Streaming service raises prices again', description: 'AI recommendations get a refresh' }), false);
+  assert.equal(isTop5Relevant({ title: 'Android update rolls out to Pixel phones', description: 'New AI features for notifications' }), true);
+  assert.equal(isTop5Relevant({ title: 'Celebrity chef opens a new restaurant', description: 'AI-generated menu photos' }), false);
+  const items = [
+    newsItem('tc-wang', 'techcrunch', 1, { title: 'Meta hires Alexandr Wang to lead its superintelligence AI lab', description: '' }),
+    newsItem('vg-wang', 'verge', 2, { title: 'Alexandr Wang will run a new AI team inside Meta', description: '' }),
+    newsItem('vb1', 'venturebeat', 2, { title: 'OpenAI releases a smaller reasoning model', description: '' }),
+    newsItem('tc2', 'techcrunch', 3, { title: 'Anthropic expands Claude to European teams', description: '' }),
+    newsItem('vg2', 'verge', 4, { title: 'Gemini arrives in Chrome for everyone', description: '' }),
+    newsItem('vb2', 'venturebeat', 5, { title: 'Nvidia data center revenue beats estimates', description: '' }),
+  ];
+  const top = selectTodaysTop5(items, NOW);
+  assert.equal(top.length, 5);
+  assert.equal(top.filter((i) => i.title.includes('Alexandr Wang')).length, 1);
+  assert.equal(top[0].id, 'tc-wang'); // higher-ranked copy kept
 });

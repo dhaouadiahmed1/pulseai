@@ -632,13 +632,33 @@ export function isFilteredTheme(
     /\b(?:ai|llm|model|prompt|chat|agent|claude|gpt|assistant|workbuddy)\b/.test(haystack)
   )
     return true;
-  // - Rootkit as a name token (cx_rootkit), unless the repo is clearly
-  //   defensive: detection/defense/scanner/forensics context survives.
-  if (
-    nameTokens.includes('rootkit') &&
-    !/\b(?:detect\w*|defen[cs]e|scanner|scan|anti|forensic\w*|removal|hunter)\b/.test(haystack)
-  )
+  // - Rootkit in the name (cx_rootkit, cxrootkit), unless the repo is
+  //   clearly defensive. Jarvis retest 30 Dec: cx_rootkit survived —
+  //   nameTokens already split on "_", so the old exemption must have
+  //   fired on a bare "anti"/"scan"/"detect" in its description
+  //   (anti-cheat-bypass style pitch). The exemption is now narrow:
+  //   a defensive name shape (rootkit-detector/hunter/scanner) or an
+  //   explicit anti-rootkit / rootkit-detection phrase.
+  const defensiveRootkit =
+    nameTokens.some((t) =>
+      ['detector', 'detection', 'hunter', 'scanner', 'removal'].includes(t)
+    ) ||
+    /\b(?:anti rootkit|rootkit (?:detector|detection|hunter|scanner|removal)|detect\w* rootkits?|defen[cs]e against rootkits?)\b/.test(
+      haystack
+    );
+  if (nameTokens.some((t) => t.includes('rootkit')) && !defensiveRootkit)
     return true;
+  // - "Premium free" pitch (1-wave / 1-play streaming suspects, Jarvis
+  //   30 Dec): premium + free/download within a few words, either order.
+  //   Legit context survives: open-source / self-hosted apps whose
+  //   premium features are free, and ordinary "free tier" pricing.
+  const premiumFreePitch =
+    /\bpremium\b[^.]{0,30}\b(?:free|download)\b/.test(haystack) ||
+    /\bfree\b[^.]{0,30}\bpremium\b/.test(haystack);
+  const legitPremiumFree =
+    /\b(?:open source|foss|self hosted|free and open source)\b/.test(haystack) ||
+    /\bfree tier\b/.test(haystack);
+  if (premiumFreePitch && !legitPremiumFree) return true;
 
   const lowerRaw = raw.toLowerCase();
   return FILTERED_THEME_PATTERNS.some((pattern) => pattern.test(lowerRaw));
@@ -889,7 +909,8 @@ export function collapseFarmedClusters(
 // description/language — so the verdict is identical whichever category
 // is fetched first, and cached lists agree with fresh ones. A repo is
 // dropped from a category only when another category scores clearly
-// higher (margin >= 3 and best >= 6): genuinely cross-platform repos
+// higher (best >= 5, margin >= 2; Custom OS stricter): genuinely
+// cross-platform repos
 // (PocketNT: Windows programs on Android) score close in both and stay
 // in both, and a category never empties over a weak signal.
 const CATEGORY_TOPIC_SIGNALS: Record<GitHubCategory, string[]> = {
@@ -916,9 +937,17 @@ export function scoreRepoCategories(
   };
   const topics = (item.topics ?? []).map((t) => t.toLowerCase());
   const text = ` ${`${item.title} ${item.description}`.toLowerCase().replace(/[-_/]+/g, ' ')} `;
+  // Topic stuffing discount (30 Dec): a repo claiming exact topics for
+  // 3+ categories (blood-* tagged android+ai+coding) gets less credit
+  // per topic, so its name/description text decides the category.
+  const claimedCategories = (Object.keys(scores) as GitHubCategory[]).filter(
+    (category) =>
+      topics.some((topic) => CATEGORY_TOPIC_SIGNALS[category].includes(topic))
+  ).length;
+  const exactTopicPoints = claimedCategories >= 3 ? 2 : 5;
   (Object.keys(scores) as GitHubCategory[]).forEach((category) => {
     for (const topic of topics) {
-      if (CATEGORY_TOPIC_SIGNALS[category].includes(topic)) scores[category] += 5;
+      if (CATEGORY_TOPIC_SIGNALS[category].includes(topic)) scores[category] += exactTopicPoints;
       else if (
         CATEGORY_TOPIC_SIGNALS[category].some(
           (signal) => signal.length >= 4 && topic.includes(signal)
@@ -940,17 +969,62 @@ export function scoreRepoCategories(
   return scores;
 }
 
+// Platform signals from name/description text (topics excluded for the
+// repo's OWN platform: a stuffed "android" topic must not rescue a
+// Windows-only repo; foreign platforms count from topics or text).
+function platformSignals(
+  item: Pick<FeedItem, 'title' | 'description' | 'topics'>
+): Record<string, boolean> {
+  const text = ` ${`${item.title} ${item.description}`.toLowerCase().replace(/[-_/]+/g, ' ')} `;
+  const topics = (item.topics ?? []).map((t) => t.toLowerCase());
+  const inText = (words: string[]) =>
+    words.some((w) => new RegExp(`(^| )${w}( |s )`).test(text));
+  const anywhere = (words: string[]) =>
+    inText(words) || topics.some((t) => words.some((w) => t === w || t.includes(w)));
+  return {
+    androidText: inText(['android', 'apk']),
+    windowsText: inText(['windows', 'win32', 'winui', 'powershell']),
+    android: anywhere(['android']),
+    windows: anywhere(['windows', 'win32', 'winui']),
+    apple: anywhere(['apple', 'ios', 'macos', 'xcode', 'iphone', 'ipad']),
+    macLinux: anywhere(['macos', 'linux']),
+  };
+}
+
 export function belongsToCategory(
   item: Pick<FeedItem, 'title' | 'description' | 'topics' | 'language'>,
   category: GitHubCategory
 ): boolean {
+  // Negative platform signals (Jarvis 30 Dec): a Windows SSH client and
+  // a macOS/Linux repo sat in Android, an Apple toolchain in Windows —
+  // stuffed topics outscored the mismatch. Foreign-platform-only repos
+  // drop from the platform category outright. Genuinely cross-platform
+  // repos name both platforms in text (PocketNT: "Windows programs on
+  // Android") and are untouched.
+  const platform = platformSignals(item);
+  if (
+    category === 'android' &&
+    !platform.androidText &&
+    (platform.windows || platform.apple || platform.macLinux)
+  )
+    return false;
+  if (
+    category === 'windows' &&
+    !platform.windowsText &&
+    (platform.apple || platform.android)
+  )
+    return false;
   const scores = scoreRepoCategories(item);
   const best = (Object.entries(scores) as Array<[GitHubCategory, number]>).sort(
     (a, b) => b[1] - a[1]
   )[0];
   if (best[0] === category) return true;
-  // Drop only on a clear verdict for another category.
-  return !(best[1] >= 6 && best[1] - scores[category] >= 3);
+  // Drop on a clear verdict for another category. Margin tightened
+  // 30 Dec (>=6 and beat by >=3 -> >=5 and beat by >=2) after overlaps
+  // survived (cancut, blood-*, dji-vibe-mic); Custom OS keeps the old
+  // stricter margin so the small category never empties on weak signals.
+  if (category === 'os') return !(best[1] >= 6 && best[1] - scores[category] >= 3);
+  return !(best[1] >= 5 && best[1] - scores[category] >= 2);
 }
 
 export function rankGitHubRepos(
@@ -1179,34 +1253,104 @@ export function isAiTechRelevant(item: Pick<FeedItem, 'title' | 'description'>):
   );
 }
 
-// Top 5 relevance (Jarvis live retest, 30 Dec 2026): a non-AI item still
-// made the 5 because only HN items were relevance-checked and the broad
-// keyword list passes entertainment ("Apple TV+ series", "Netflix app").
-// Every source must now pass a stricter AI/tech check: AI terms, or
-// concrete tech terms — a bare brand name is not enough.
-export function isTop5Relevant(item: Pick<FeedItem, 'title' | 'description'>): boolean {
-  const haystack = ` ${`${item.title} ${item.description}`.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')} `;
-  const keywords = [
-    'ai', 'llm', 'chatgpt', 'openai', 'anthropic', 'claude', 'gemini',
-    'machine learning', 'artificial intelligence', 'neural', 'chatbot',
-    'generative', 'nvidia', 'semiconductor', 'chip', 'robot', 'quantum',
-    'software', 'programming', 'developer', 'open source', 'github',
-    'android', 'iphone', 'pixel', 'windows', 'macos', 'ios',
-    'cybersecurity', 'algorithm', 'database', 'cloud computing',
-    'data center', 'startup funding', 'playstation', 'xbox',
-  ];
-  return keywords.some((keyword) =>
-    keyword.includes(' ')
-      ? haystack.includes(keyword)
-      : new RegExp(`(^| )${keyword}( |s )`).test(haystack)
+// Top 5 relevance (Jarvis live retests, 30 Dec 2026): a non-AI item
+// still made the 5, then a partly-non-AI item at #2. Tightened: an AI
+// term in the TITLE, or a strong tech term in the title, or a tech
+// term in the title with an AI term in the description. An incidental
+// AI mention in the description of an entertainment/platform story
+// ("Apple TV+ cancels series", "PlayStation game release") no longer
+// passes on its own; a bare brand name never did.
+const TOP5_AI_TERMS = [
+  'ai', 'llm', 'chatgpt', 'openai', 'anthropic', 'claude', 'gemini',
+  'machine learning', 'artificial intelligence', 'neural', 'chatbot',
+  'generative ai', 'ai agent', 'ai model',
+];
+const TOP5_STRONG_TECH_TITLE_TERMS = [
+  'nvidia', 'semiconductor', 'chip', 'data center', 'quantum', 'robot',
+  'cybersecurity', 'github', 'open source', 'software', 'programming',
+  'developer', 'algorithm', 'database', 'cloud computing',
+  'startup funding',
+];
+const TOP5_TECH_TITLE_TERMS = [
+  ...TOP5_STRONG_TECH_TITLE_TERMS,
+  'android', 'iphone', 'pixel', 'windows', 'macos', 'ios',
+  'tech', 'technology', 'computer', 'internet', 'startup', 'google',
+  'apple', 'microsoft', 'meta', 'amazon', 'samsung', 'sony',
+];
+
+function hasTerm(haystack: string, terms: string[]): boolean {
+  return terms.some((term) =>
+    term.includes(' ')
+      ? haystack.includes(term)
+      : new RegExp(`(^| )${term}( |s )`).test(haystack)
   );
+}
+
+export function isTop5Relevant(item: Pick<FeedItem, 'title' | 'description'>): boolean {
+  const title = ` ${item.title.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')} `;
+  const description = ` ${(item.description ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')} `;
+  if (hasTerm(title, TOP5_AI_TERMS)) return true;
+  if (hasTerm(title, TOP5_STRONG_TECH_TITLE_TERMS)) return true;
+  return hasTerm(title, TOP5_TECH_TITLE_TERMS) && hasTerm(description, TOP5_AI_TERMS);
 }
 
 // Stricter same-story rule for Top 5 only: with only 5 slots a duplicate
 // pair wastes 40% of the block, so the threshold drops below the HN-badge
 // rule — score >= 0.3 with a distinctive shared token, or 2+ distinctive
 // shared entity tokens at >= 0.2. Generic-only overlap still never counts.
+//
+// Entity dedupe (Jarvis 30 Dec): #1 TechCrunch and #4 Verge were both
+// Alexandr Wang / Meta with headlines too different for token overlap.
+// Two Top 5 titles sharing a rare proper-noun entity (a capitalized
+// multiword name, or a single uncommon capitalized name mid-title) are
+// the same story. Common headline words and big brands are not entities,
+// so "Apple launches iPhone" vs "Apple launches MacBook" stays distinct.
+const TOP5_COMMON_CAPITALIZED = new Set([
+  'the', 'a', 'an', 'new', 'how', 'why', 'what', 'when', 'first', 'big',
+  'ai', 'ceo', 'us', 'uk', 'eu', 'tv', 'app', 'apps', 'model', 'models',
+  'chip', 'chips', 'phone', 'update', 'launch', 'launches', 'unveils',
+  'announces', 'releases', 'reveals', 'says', 'gets', 'adds', 'brings',
+  'google', 'apple', 'microsoft', 'meta', 'amazon', 'openai', 'anthropic',
+  'sony', 'playstation', 'xbox', 'nvidia', 'samsung', 'netflix', 'disney',
+  'gemini', 'claude', 'chatgpt', 'iphone', 'android', 'windows', 'chrome',
+  'data', 'center', 'revenue', 'users', 'teams', 'european', 'smaller',
+  'reasoning', 'handheld', 'upscaling', 'inside', 'everyone', 'arrives',
+  'expands', 'confirms', 'leak', 'points', 'beats', 'estimates',
+]);
+
+export function extractTop5Entities(title: string): Set<string> {
+  const words = title
+    .replace(/['’]s\b/g, '')
+    .split(/[^A-Za-z0-9-]+/)
+    .filter(Boolean);
+  const entities = new Set<string>();
+  let sequence: string[] = [];
+  const flush = () => {
+    if (sequence.length >= 2) entities.add(sequence.join(' '));
+    sequence = [];
+  };
+  words.forEach((word, index) => {
+    const lower = word.toLowerCase();
+    const capitalized = /^[A-Z][a-z]+$/.test(word) || /^[A-Z][a-z]+-[A-Z][a-z]+$/.test(word);
+    if (capitalized && !TOP5_COMMON_CAPITALIZED.has(lower)) {
+      sequence.push(lower);
+      // Single uncommon capitalized name mid-title (not sentence-initial,
+      // where capitalization proves nothing).
+      if (index > 0 && lower.length >= 4) entities.add(lower);
+    } else {
+      flush();
+    }
+  });
+  flush();
+  return entities;
+}
+
 export function titlesLikelySameStoryTop5(a: string, b: string): boolean {
+  const entitiesA = extractTop5Entities(a);
+  const entitiesB = extractTop5Entities(b);
+  for (const entity of entitiesA) {
+    if (entitiesB.has(entity)) return true;
+  }
   const match = titleMatch(a, b);
   if (match.sharedDistinctive === 0) return false;
   return (
@@ -1229,22 +1373,14 @@ export function selectTodaysTop5(
   );
   const seenUrls = new Set<string>();
   const seenTitles = new Set<string>();
-  const keptTitles: string[] = [];
   const distinct = items.filter((item) => {
     const urlKey = normalizeUrl(item.url);
     const titleKey = normalizedTitleKey(item.title);
     if ((urlKey && seenUrls.has(urlKey)) || (titleKey && seenTitles.has(titleKey))) {
       return false;
     }
-    // Same story from two sources under different headlines (Sony at
-    // #1 and #4, Jarvis final retest; pair survived again 30 Dec):
-    // dedupe by the stricter Top 5 title rule.
-    if (keptTitles.some((kept) => titlesLikelySameStoryTop5(item.title, kept))) {
-      return false;
-    }
     if (urlKey) seenUrls.add(urlKey);
     if (titleKey) seenTitles.add(titleKey);
-    keptTitles.push(item.title);
     return true;
   });
   if (distinct.length < count) return [];
@@ -1265,13 +1401,27 @@ export function selectTodaysTop5(
     return recency + engagement;
   };
 
-  const ranked = [...distinct].sort((a, b) => {
+  const sorted = [...distinct].sort((a, b) => {
     const byScore = score(b) - score(a);
     if (byScore !== 0) return byScore;
     const byDate = (b.publishedAt || 0) - (a.publishedAt || 0);
     if (byDate !== 0) return byDate;
     return a.title.localeCompare(b.title);
   });
+
+  // Same story from two sources under different headlines (Sony pair,
+  // then Alexandr Wang/Meta at #1 and #4, Jarvis 30 Dec): dedupe AFTER
+  // ranking by the stricter Top 5 rule (entity + title similarity), so
+  // the higher-ranked copy is the one kept.
+  const keptTitles: string[] = [];
+  const ranked = sorted.filter((item) => {
+    if (keptTitles.some((kept) => titlesLikelySameStoryTop5(item.title, kept))) {
+      return false;
+    }
+    keptTitles.push(item.title);
+    return true;
+  });
+  if (ranked.length < count) return [];
 
   const picked: FeedItem[] = [];
   const perSource = new Map<string, number>();
