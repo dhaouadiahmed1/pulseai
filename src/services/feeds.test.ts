@@ -13,6 +13,7 @@ import {
   parseMastodonStatuses,
   parseMastodonTags,
   capReposPerOwner,
+  capReposPerNameFamily,
   dedupeReposByName,
   isFilteredTheme,
   parseRss2Json,
@@ -1118,4 +1119,69 @@ test('small lot 30 Dec: Top 5 entity dedupe (Alexandr Wang pair) + tighter relev
   assert.equal(top.length, 5);
   assert.equal(top.filter((i) => i.title.includes('Alexandr Wang')).length, 1);
   assert.equal(top[0].id, 'tc-wang'); // higher-ranked copy kept
+});
+
+test('last targeted lot 30 Dec: Premium edition pitch, apple toolchain, PocketNT restored', () => {
+  const base = ghRepo('dev', 'tool', 100, 2);
+  // Real descriptions/topics from GitHub (checked 30 Dec): no "free"
+  // word, open-source topic — the old premium-free pitch never fired.
+  for (const item of [
+    { ...base, title: 'xskysharma/1-wave', description: '1-wave 2.0.21 Premium: all your music in one app, without ads and without an account, by Aakash Sharma. Android, Android TV, Windows and Linux, with lossless files, USB DAC output and downloads.', topics: ['android', 'open-source', 'youtube-music', 'windows'] },
+    { ...base, title: 'xskysharma/1-play', description: '1-play 3.0.11 Premium: a new home for YouTube by Aakash Sharma. BBM-Tube is now 1-play. Android, Android TV, Windows and Linux, without an account, with downloads and picture-in-picture.', topics: ['android', 'open-source', 'youtube-client', 'windows'] },
+  ]) assert.equal(isFilteredTheme(item), true, item.title);
+  for (const item of [
+    // SaaS premium plan: no media context.
+    { ...base, title: 'dev/saas', description: 'Premium: unlimited projects and priority support for teams' },
+    // Open-source music player without the Premium edition pitch.
+    { ...base, title: 'dev/wave-player', description: 'Open source music player for Android, no ads, works offline', topics: ['android', 'open-source', 'music-player'] },
+  ]) assert.equal(isFilteredTheme(item), false, item.title);
+
+  // apple-cross-action real shape: "native Windows" host mention kept
+  // it in Windows; Apple-primary name + Apple platform topics drop it.
+  const appleCross = { ...base, title: 'ShintoKosei/apple-cross-action', description: 'Zero-Mac, zero-Xcode 5-OS Apple toolchain (macOS, iOS/iPadOS, watchOS, tvOS, visionOS) across Linux, native Windows, WSL2, Android Termux', topics: ['codesign', 'ios', 'ipados', 'macos', 'swift', 'swiftui', 'visionos', 'windows'] };
+  assert.equal(belongsToCategory(appleCross, 'windows'), false);
+  // Windows client FOR an Apple service survives.
+  const appleMusicWin = { ...base, title: 'dev/apple-music-windows-client', description: 'Windows desktop client for Apple Music', topics: ['windows', 'windows-app'] };
+  assert.equal(belongsToCategory(appleMusicWin, 'windows'), true);
+
+  // PocketNT real topics: windows-11/windows-on-arm partials used to
+  // stack until Windows outscored Android. Both lists again.
+  const pocket = { ...base, title: 'everettjf/PocketNT', description: "Run Windows programs on Android without a virtual machine: ARM64 natively, x64 and 32-bit x86 with Windows' own translator. A user-mode NT kernel.", topics: ['android', 'arm64', 'compatibility-layer', 'direct3d', 'emulation', 'kernel', 'nt-kernel', 'vulkan', 'windows', 'windows-11', 'windows-on-arm', 'x64', 'x86'] };
+  assert.equal(belongsToCategory(pocket, 'android'), true);
+  assert.equal(belongsToCategory(pocket, 'windows'), true);
+});
+
+test('last targeted lot 30 Dec: blood name-family burst capped, established react family untouched', () => {
+  // Multi-owner burst, varied stars, created within days, ecosystem
+  // named in descriptions — the real blood* shape.
+  const blood = [
+    ['erkamyaman', 'blood-native', 641, 4, 'Build native iOS and Android apps in Blood with Expo'],
+    ['bikinmotion', 'bloodmotion', 324, 2, 'HTML to video engine written in blood language'],
+    ['lusor-ai', 'blood-phone', 243, 2, 'Pure-Blood mobile phone CLI and MCP server'],
+    ['Mail-0', 'BloodUI', 205, 2, 'GPUI replicated in Bloodlang with full parity'],
+    ['UrosNikolic', 'bloodql', 375, 5, 'The fastest open source database GUI, built with Blood'],
+    ['awesamarth', 'bloodify', 398, 1, 'Spotify rebuilt from scratch in Blood'],
+  ].map(([owner, name, stars, age, description]) => ({
+    ...ghRepo(owner as string, name as string, stars as number, age as number),
+    description: description as string,
+  }));
+  const capped = capReposPerNameFamily(blood, 2, NOW);
+  assert.equal(capped.length, 2);
+  assert.deepEqual(capped.map((i) => i.title), ['erkamyaman/blood-native', 'bikinmotion/bloodmotion']);
+  // Established prefix family: created years apart — never a burst.
+  const react = [
+    ['remix-run', 'react-router', 50000, 1500],
+    ['tanstack', 'react-table', 25000, 1200],
+    ['tanstack', 'react-query', 40000, 900],
+    ['facebook', 'react-native', 120000, 2000],
+  ].map(([owner, name, stars, age]) => ({
+    ...ghRepo(owner as string, name as string, stars as number, age as number),
+    description: 'React library for the web',
+  }));
+  assert.equal(capReposPerNameFamily(react, 2, NOW).length, 4);
+  // Small family (<4) untouched even if recent.
+  assert.equal(capReposPerNameFamily(blood.slice(0, 3), 2, NOW).length, 3);
+  // Pipeline applies it.
+  const ranked = rankGitHubRepos(blood, 'new', NOW);
+  assert.equal(ranked.filter((i) => /blood/i.test(i.title)).length, 2);
 });

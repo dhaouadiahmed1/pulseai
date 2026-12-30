@@ -462,6 +462,59 @@ export function capReposPerOwner(
   });
 }
 
+// Name-family burst cap (Jarvis 30 Dec 2026): 13 blood* repos across
+// the lists. Checked on GitHub: NOT one owner and NOT similar stars
+// (80–7.4k) — a multi-owner ecosystem burst, blood-native /
+// bloodmotion / bloodify / BloodUI / bloodql ... nearly all created
+// 23–28 Dec, each "written in Blood". The per-owner cap cannot see
+// it. Cap a name-prefix family to 2 per category ONLY when it is a
+// recent burst: >= 4 repos sharing a 5-letter name stem, created
+// within a 60-day span, newest <= 60 days old, and at least half
+// naming the stem in description/topics (the ecosystem signal).
+// Established prefix families (react-router / react-table /
+// react-query, created years apart) never meet the burst test and
+// are untouched. Input must already be ranked; top 2 survive.
+export const MAX_REPOS_PER_NAME_FAMILY = 2;
+
+function nameFamilyStem(item: FeedItem): string {
+  const repoName = item.title.split('/').pop()?.toLowerCase() ?? '';
+  const letters = repoName.replace(/[^a-z]/g, '');
+  return letters.length >= 5 ? letters.slice(0, 5) : '';
+}
+
+export function capReposPerNameFamily(
+  items: FeedItem[],
+  maxPerFamily: number = MAX_REPOS_PER_NAME_FAMILY,
+  nowMs: number = Date.now()
+): FeedItem[] {
+  const families = new Map<string, FeedItem[]>();
+  for (const item of items) {
+    const stem = nameFamilyStem(item);
+    if (!stem) continue;
+    const group = families.get(stem) ?? [];
+    group.push(item);
+    families.set(stem, group);
+  }
+  const dropped = new Set<FeedItem>();
+  for (const [stem, group] of families) {
+    if (group.length < 4) continue;
+    const created = group
+      .map((i) => i.createdAt ?? 0)
+      .filter((t) => t > 0)
+      .sort((a, b) => a - b);
+    if (created.length < 4) continue;
+    const spanDays = (created[created.length - 1] - created[0]) / 86_400_000;
+    const newestAgeDays = (nowMs - created[created.length - 1]) / 86_400_000;
+    if (spanDays > 60 || newestAgeDays > 60) continue;
+    const ecosystemMentions = group.filter((i) =>
+      `${i.description} ${(i.topics ?? []).join(' ')}`.toLowerCase().includes(stem)
+    ).length;
+    if (ecosystemMentions < Math.ceil(group.length / 2)) continue;
+    for (const loser of group.slice(maxPerFamily)) dropped.add(loser);
+  }
+  return items.filter((item) => !dropped.has(item));
+}
+
 // Theme filter keywords (precise phrases only, so legit tools mentioning
 // e.g. "bypass" for networking/caching are not caught). Matching is
 // case-insensitive and treats "-" / "_" as spaces, so the topic
@@ -659,6 +712,23 @@ export function isFilteredTheme(
     /\b(?:open source|foss|self hosted|free and open source)\b/.test(haystack) ||
     /\bfree tier\b/.test(haystack);
   if (premiumFreePitch && !legitPremiumFree) return true;
+  // - "Premium:" edition pitch (1-wave / 1-play, Jarvis retest 30 Dec:
+  //   still Android top 10). Real descriptions checked on GitHub:
+  //   "1-wave 2.0.21 Premium: all your music in one app, without ads
+  //   and without an account" / "1-play 3.0.11 Premium: a new home for
+  //   YouTube ... without an account, with downloads". No "free" word
+  //   at all, so the pitch above never fired — and their open-source
+  //   topic would have exempted it anyway. A "Premium:" edition label
+  //   on a media app promising no ads / no account / downloads is a
+  //   premium-mod pitch regardless of the open-source claim. A SaaS
+  //   "Premium:" plan page has no media context and survives.
+  const premiumEditionPitch =
+    /\bpremium\s*:/.test(haystack) &&
+    /\b(?:youtube|music|streaming|movies|series|spotify|iptv)\b/.test(haystack) &&
+    /\b(?:without ads|without an account|ad free|no ads|downloads|picture in picture)\b/.test(
+      haystack
+    );
+  if (premiumEditionPitch) return true;
 
   const lowerRaw = raw.toLowerCase();
   return FILTERED_THEME_PATTERNS.some((pattern) => pattern.test(lowerRaw));
@@ -946,15 +1016,24 @@ export function scoreRepoCategories(
   ).length;
   const exactTopicPoints = claimedCategories >= 3 ? 2 : 5;
   (Object.keys(scores) as GitHubCategory[]).forEach((category) => {
+    // Partial topic matches must not stack (PocketNT regression, Jarvis
+    // 30 Dec): its windows + windows-11 + windows-on-arm topics each
+    // added points until Windows outscored Android and it vanished
+    // from Android. One partial credit per category, and none when an
+    // exact topic already scored.
+    let hasExactTopic = false;
+    let hasPartialTopic = false;
     for (const topic of topics) {
-      if (CATEGORY_TOPIC_SIGNALS[category].includes(topic)) scores[category] += exactTopicPoints;
+      if (CATEGORY_TOPIC_SIGNALS[category].includes(topic)) hasExactTopic = true;
       else if (
         CATEGORY_TOPIC_SIGNALS[category].some(
           (signal) => signal.length >= 4 && topic.includes(signal)
         )
       )
-        scores[category] += 2;
+        hasPartialTopic = true;
     }
+    if (hasExactTopic) scores[category] += exactTopicPoints;
+    else if (hasPartialTopic) scores[category] += 2;
     for (const signal of CATEGORY_TEXT_SIGNALS[category]) {
       if (new RegExp(`(^| )${signal.replace(/ /g, ' ')}( |s )`).test(text)) {
         scores[category] += 2;
@@ -1002,6 +1081,16 @@ export function belongsToCategory(
   // repos name both platforms in text (PocketNT: "Windows programs on
   // Android") and are untouched.
   const platform = platformSignals(item);
+  // Explicit cross-platform exception (PocketNT regression, Jarvis
+  // 30 Dec): a repo naming BOTH Android and Windows in its own text
+  // ("Run Windows programs on Android") belongs in both lists,
+  // whatever the topic scoring says.
+  if (
+    (category === 'android' || category === 'windows') &&
+    platform.androidText &&
+    platform.windowsText
+  )
+    return true;
   if (
     category === 'android' &&
     !platform.androidText &&
@@ -1014,6 +1103,24 @@ export function belongsToCategory(
     (platform.apple || platform.android)
   )
     return false;
+  // Apple-primary toolchain in Windows (apple-cross-action #17 Windows,
+  // Jarvis 30 Dec): it mentions "native Windows" as a HOST, so the
+  // negative signal above never fired, but the name leads with
+  // "apple" and its topics are overwhelmingly Apple-platform
+  // (ios/ipados/macos/swift/swiftui/visionos/testflight). Windows is
+  // where it runs, not what it is for. A Windows client FOR an Apple
+  // service (apple-music-windows-client, windows topics, no Apple
+  // platform topics) survives.
+  if (category === 'windows') {
+    const repoName = item.title.split('/').pop()?.toLowerCase() ?? '';
+    const nameTokens = repoName.split(/[-_]+/).filter(Boolean);
+    const applePlatformTopics = (item.topics ?? []).filter((t) =>
+      ['ios', 'ipados', 'macos', 'xcode', 'swift', 'swiftui', 'visionos', 'watchos', 'tvos', 'testflight', 'codesign'].includes(
+        t.toLowerCase()
+      )
+    ).length;
+    if (nameTokens.includes('apple') && applePlatformTopics >= 2) return false;
+  }
   const scores = scoreRepoCategories(item);
   const best = (Object.entries(scores) as Array<[GitHubCategory, number]>).sort(
     (a, b) => b[1] - a[1]
@@ -1046,16 +1153,20 @@ export function rankGitHubRepos(
   // dedupe -> farmed-cluster collapse -> per-owner cap, so each step
   // keeps the highest-ranked survivors and the cap fills from
   // next-ranked repos of other owners.
-  return capReposPerOwner(
-    collapseFarmedClusters(
-      dedupeReposByName(
-        sorted.filter(
-          (item) =>
-            !isFilteredTheme(item) &&
-            (!category || belongsToCategory(item, category))
+  return capReposPerNameFamily(
+    capReposPerOwner(
+      collapseFarmedClusters(
+        dedupeReposByName(
+          sorted.filter(
+            (item) =>
+              !isFilteredTheme(item) &&
+              (!category || belongsToCategory(item, category))
+          )
         )
       )
-    )
+    ),
+    MAX_REPOS_PER_NAME_FAMILY,
+    nowMs
   );
 }
 
