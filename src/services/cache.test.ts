@@ -119,3 +119,44 @@ test('resolveFeedFallback: partial result fuller than cache wins; no cache = ful
   const clean = result(30, NOW);
   assert.equal(resolveFeedFallback(cached, clean), clean);
 });
+
+test('persisted entry from before a deploy is re-filtered on load (Jarvis 31 Dec)', () => {
+  clearFeedCache();
+  const key = 'github:android:new:week';
+  // Seed localStorage directly, as a previous deploy left it: a legit
+  // Android repo plus the 1-wave premium-edition clone the current
+  // rules block. Memory cache is empty, so the read hits storage.
+  const legit: FeedItem = {
+    ...item('legit-app'),
+    title: 'real-dev/legit-app',
+    description: 'A real Android app',
+    topics: ['android'],
+  };
+  const spam: FeedItem = {
+    ...item('1-wave'),
+    title: 'clone/1-wave',
+    description: '1-wave 2.0.21 Premium: all your music in one app, without ads and without an account',
+    topics: ['android', 'open-source'],
+  };
+  const entry = {
+    result: { items: [spam, legit], errors: [], fetchedAt: NOW },
+    expiresAt: NOW + GITHUB_CACHE_TTL_MS,
+  };
+  store.setItem(`pulseai-feed-cache:v2:${key}`, JSON.stringify(entry));
+
+  const loaded = getCachedFeedEntry(key, NOW + 60_000);
+  assert.deepEqual(loaded?.result.items.map((i) => i.title), ['real-dev/legit-app']);
+});
+
+test('legacy v1 persisted entries are purged unread after the prefix bump', () => {
+  clearFeedCache();
+  const key = 'github:windows:new:week';
+  const entry = {
+    result: result(3, NOW),
+    expiresAt: NOW + GITHUB_CACHE_TTL_MS,
+  };
+  store.setItem(`pulseai-feed-cache:v1:${key}`, JSON.stringify(entry));
+
+  assert.equal(getCachedFeedEntry(key, NOW + 60_000), null);
+  assert.ok(!store.keys().some((k) => k.startsWith('pulseai-feed-cache:v1:')));
+});

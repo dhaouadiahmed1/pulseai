@@ -1,5 +1,13 @@
-import type { CacheEntry, FeedResult, SourceError } from '../types';
+import type { CacheEntry, FeedResult, GitHubCategory, SourceError } from '../types';
 import { formatClockTime, isCacheValid, TEN_MINUTES_MS } from '../utils/format';
+import {
+  belongsToCategory,
+  capReposPerNameFamily,
+  capReposPerOwner,
+  collapseFarmedClusters,
+  dedupeReposByName,
+  isFilteredTheme,
+} from './feeds';
 
 /**
  * Feed cache with rate-limit resilience (AHMED screenshot, 29 Dec 2026:
@@ -13,11 +21,21 @@ import { formatClockTime, isCacheValid, TEN_MINUTES_MS } from '../utils/format';
  *   results stay on screen with a small banner instead of a full error.
  * - Other tabs keep the previous 10-min in-memory cache (plus the same
  *   stale fallback while the app stays open).
+ * - Persisted entries may predate the current deploy (Jarvis retest,
+ *   31 Dec 2026: the 1c442ea filter fixes were live, but his browser
+ *   kept showing the pre-fix lists from localStorage, so the targeted
+ *   spam sat in the exact same positions). Two guards: the storage
+ *   prefix is versioned (bump it when filter rules change materially,
+ *   old entries are purged unread), and a persisted GitHub entry is
+ *   re-run through the current filter pipeline on load, preserving its
+ *   cached order. In-memory entries were produced by this session's
+ *   code, so they are served as-is.
  */
 export const GITHUB_CACHE_TTL_MS = 45 * 60 * 1000;
 export const STALE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-const STORAGE_PREFIX = 'pulseai-feed-cache:v1:';
+const STORAGE_PREFIX = 'pulseai-feed-cache:v2:';
+const LEGACY_STORAGE_PREFIXES = ['pulseai-feed-cache:v1:'];
 
 const memoryCache = new Map<string, CacheEntry>();
 
@@ -51,9 +69,51 @@ function isFeedResult(value: unknown): value is FeedResult {
   );
 }
 
+const GITHUB_CATEGORIES: ReadonlyArray<GitHubCategory> = [
+  'android', 'windows', 'os', 'coding', 'ai',
+];
+
+/**
+ * Re-run a persisted GitHub result through the current filter pipeline
+ * (same steps and order as rankGitHubRepos, minus the re-sort: cached
+ * order is the ranking from fetch time). Items the current rules would
+ * drop — spam patterns or category rules added since the entry was
+ * stored — never reach the screen. Re-filtering can only remove items;
+ * a repo wrongly excluded by old rules returns on the next fresh fetch,
+ * which the prefix bump above forces once.
+ */
+function refilterPersistedGitHubResult(key: string, result: FeedResult): FeedResult {
+  const category = key.split(':')[1] as GitHubCategory;
+  if (!GITHUB_CATEGORIES.includes(category)) return result;
+  const items = capReposPerNameFamily(
+    capReposPerOwner(
+      collapseFarmedClusters(
+        dedupeReposByName(
+          result.items.filter(
+            (item) => !isFilteredTheme(item) && belongsToCategory(item, category)
+          )
+        )
+      )
+    )
+  );
+  return items.length === result.items.length ? result : { ...result, items };
+}
+
+function purgeLegacyPersisted(store: Storage): void {
+  try {
+    for (let i = store.length - 1; i >= 0; i -= 1) {
+      const existing = store.key(i);
+      if (existing && LEGACY_STORAGE_PREFIXES.some((p) => existing.startsWith(p))) {
+        store.removeItem(existing);
+      }
+    }
+  } catch { /* ignore */ }
+}
+
 function readPersisted(key: string): CacheEntry | null {
   const store = storage();
   if (!store) return null;
+  purgeLegacyPersisted(store);
   try {
     const raw = store.getItem(STORAGE_PREFIX + key);
     if (!raw) return null;
@@ -62,7 +122,10 @@ function readPersisted(key: string): CacheEntry | null {
       store.removeItem(STORAGE_PREFIX + key);
       return null;
     }
-    return { result: parsed.result, expiresAt: parsed.expiresAt };
+    return {
+      result: refilterPersistedGitHubResult(key, parsed.result),
+      expiresAt: parsed.expiresAt,
+    };
   } catch {
     return null;
   }
