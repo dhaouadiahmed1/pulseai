@@ -1,4 +1,4 @@
-import { Bot, Flame, MonitorSmartphone, Moon, RefreshCw, Star, Sun } from 'lucide-react';
+import { Bookmark, Bot, Flame, MonitorSmartphone, Moon, RefreshCw, Star, Sun } from 'lucide-react';
 import type { TabId } from '../types';
 import { formatClockTime } from '../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -11,12 +11,14 @@ interface HeaderProps {
   onRefresh: () => void;
   theme: 'system' | 'dark' | 'light';
   onToggleTheme: () => void;
+  savedCount?: number;
 }
 
 const TABS: ReadonlyArray<{ id: TabId; label: string; shortLabel: string; Icon: typeof Bot }> = [
   { id: 'ai', label: 'AI News', shortLabel: 'AI News', Icon: Bot },
   { id: 'social', label: 'Social Trends', shortLabel: 'Social', Icon: Flame },
   { id: 'github', label: 'GitHub', shortLabel: 'GitHub', Icon: Star },
+  { id: 'saved', label: 'Saved', shortLabel: 'Saved', Icon: Bookmark },
 ];
 
 export function Header({
@@ -27,6 +29,7 @@ export function Header({
   onRefresh,
   theme,
   onToggleTheme,
+  savedCount = 0,
 }: HeaderProps) {
   const updatedText = lastUpdated ? formatClockTime(lastUpdated) : '';
 
@@ -110,7 +113,7 @@ export function Header({
         </div>
 
         {/* Header tabs: desktop only; mobile uses the bottom tab bar */}
-        <TabList activeTab={activeTab} onSelectTab={onSelectTab} variant="header" />
+        <TabList activeTab={activeTab} onSelectTab={onSelectTab} variant="header" savedCount={savedCount} />
       </div>
     </header>
   );
@@ -120,10 +123,12 @@ function TabList({
   activeTab,
   onSelectTab,
   variant,
+  savedCount = 0,
 }: {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
   variant: 'header' | 'bottom';
+  savedCount?: number;
 }) {
   const idPrefix = variant === 'header' ? 'tab' : 'tab-bottom';
   return (
@@ -133,7 +138,7 @@ function TabList({
       className={
         variant === 'header'
           ? 'hidden h-11 md:flex md:gap-6'
-          : 'grid grid-cols-3'
+          : 'grid grid-cols-4'
       }
       onKeyDown={(event) => {
         const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
@@ -173,7 +178,17 @@ function TabList({
                   }`
             }
           >
-            <Icon className={variant === 'header' ? 'h-4 w-4 shrink-0' : 'h-5 w-5 shrink-0'} aria-hidden="true" />
+            <span className="relative inline-flex shrink-0">
+              <Icon className={variant === 'header' ? 'h-4 w-4 shrink-0' : 'h-5 w-5 shrink-0'} aria-hidden="true" />
+              {id === 'saved' && savedCount > 0 && (
+                <span
+                  className="absolute -right-2.5 -top-1.5 inline-flex min-h-[16px] min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[10px] font-bold tabular-nums text-[var(--on-accent)]"
+                  aria-label={`${savedCount} saved items`}
+                >
+                  {savedCount > 99 ? '99+' : savedCount}
+                </span>
+              )}
+            </span>
             <span>{variant === 'header' ? label : shortLabel}</span>
             {isActive && (
               <span
@@ -196,13 +211,15 @@ function TabList({
 export function BottomTabBar({
   activeTab,
   onSelectTab,
+  savedCount = 0,
 }: {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
+  savedCount?: number;
 }) {
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--canvas)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
-      <TabList activeTab={activeTab} onSelectTab={onSelectTab} variant="bottom" />
+      <TabList activeTab={activeTab} onSelectTab={onSelectTab} variant="bottom" savedCount={savedCount} />
     </div>
   );
 }

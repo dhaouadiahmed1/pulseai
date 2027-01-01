@@ -1,5 +1,6 @@
 import {
   ArrowUp,
+  Bookmark,
   ChevronDown,
   Download,
   ExternalLink,
@@ -10,7 +11,7 @@ import {
   Repeat2,
   Star,
 } from 'lucide-react';
-import { useState } from 'react';
+import React, { useState } from 'react';
 import type { FeedItem } from '../types';
 import { getLanguageColor, SOURCE_STYLES } from '../utils/colors';
 import { formatCompactNumber, formatRelativeTime } from '../utils/format';
@@ -25,6 +26,13 @@ interface FeedCardProps {
   hnDiscussionUrl?: string;
   /** hero = large lead story; compact = slim row (default). */
   variant?: 'hero' | 'compact';
+  /** Bookmarks/Library (Lot 1): saved state + toggle for this item. */
+  saved?: boolean;
+  onToggleSave?: (item: FeedItem) => void;
+  /** Extra action buttons rendered beside Save (summarize, Lot 4). */
+  extraActions?: React.ReactNode;
+  /** "For you" interest-match badge (Lot 2). */
+  forYou?: boolean;
 }
 
 function AvatarThumb({ src, label }: { src?: string; label?: string }) {
@@ -153,6 +161,10 @@ export function FeedCard({
   showInstallGuide = false,
   hnDiscussionUrl,
   variant = 'compact',
+  saved = false,
+  onToggleSave,
+  extraActions,
+  forYou = false,
 }: FeedCardProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [guide, setGuide] = useState<InstallGuide | null>(null);
@@ -334,6 +346,26 @@ export function FeedCard({
   const actionButtonClass =
     'relative z-10 inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
 
+  const saveButton = onToggleSave && (
+    <button
+      type="button"
+      aria-pressed={saved}
+      aria-label={saved ? `Remove from Saved: ${item.title}` : `Save for later: ${item.title}`}
+      title={saved ? 'Saved — tap to remove' : 'Save for later'}
+      onClick={() => onToggleSave(item)}
+      className={`${actionButtonClass} ${saved ? 'border-[var(--accent)]/60 bg-[var(--accent)]/14' : ''}`}
+    >
+      <Bookmark className="h-3.5 w-3.5" fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
+      {saved ? 'Saved' : 'Save'}
+    </button>
+  );
+
+  const forYouBadge = forYou && (
+    <span className="inline-flex min-h-[36px] items-center rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent)]">
+      For you
+    </span>
+  );
+
   const githubActions = isGitHub && (
     <>
       <button
@@ -449,7 +481,10 @@ export function FeedCard({
           {topics}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {stats}
+            {forYouBadge}
             {hnBadge}
+            {extraActions}
+            {saveButton}
             <ExternalLink
               className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-colors group-hover:text-[var(--accent)]"
               aria-hidden="true"
@@ -484,8 +519,11 @@ export function FeedCard({
         {topics}
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
           {stats}
+          {forYouBadge}
           {hnBadge}
           {githubActions}
+          {extraActions}
+          {saveButton}
         </div>
         {guidePanel}
       </div>

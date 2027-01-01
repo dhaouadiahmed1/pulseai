@@ -41,9 +41,11 @@ export function MastodonTagsRow({ tags }: MastodonTagsRowProps) {
 interface MastodonPostsSectionProps {
   posts: FeedItem[];
   nowMs: number;
+  isSavedItem?: (item: FeedItem) => boolean;
+  onToggleSave?: (item: FeedItem) => void;
 }
 
-export function MastodonPostsSection({ posts, nowMs }: MastodonPostsSectionProps) {
+export function MastodonPostsSection({ posts, nowMs, isSavedItem, onToggleSave }: MastodonPostsSectionProps) {
   if (posts.length === 0) return null;
 
   return (
@@ -61,7 +63,7 @@ export function MastodonPostsSection({ posts, nowMs }: MastodonPostsSectionProps
         className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3"
       >
         {posts.map((post, idx) => (
-          <FeedCard key={post.id} item={post} index={idx} nowMs={nowMs} />
+          <FeedCard key={post.id} item={post} index={idx} nowMs={nowMs} saved={isSavedItem?.(post) ?? false} onToggleSave={onToggleSave} />
         ))}
       </div>
     </section>

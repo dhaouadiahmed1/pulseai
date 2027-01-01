@@ -43,6 +43,7 @@ const PLACEHOLDERS: Record<TabId, string> = {
   ai: 'Search AI news…',
   social: 'Search social trends…',
   github: 'Search repos…',
+  saved: 'Search saved items…',
 };
 
 /**
@@ -127,6 +128,7 @@ const SEARCH_LABELS: Record<TabId, string> = {
   ai: 'Search AI news, models, or sources',
   social: 'Search Hacker News, DEV.to, or Mastodon',
   github: 'Search repos, languages, or topics',
+  saved: 'Search your saved articles and repos',
 };
 
 export function FeedToolbar({

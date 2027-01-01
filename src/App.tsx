@@ -1,4 +1,4 @@
-import { SearchX } from 'lucide-react';
+import { Bookmark, Download, SearchX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FullErrorState, PartialErrorBanner } from './components/ErrorNotice';
 import { FeedCard } from './components/FeedCard';
@@ -25,8 +25,17 @@ import {
   hnDiscussionUrl,
   selectTodaysTop5,
 } from './services/feeds';
+import {
+  isSaved as isSavedItem,
+  loadSaved,
+  persistSaved,
+  savedExportJson,
+  toggleSaved,
+  type SavedItem,
+} from './services/saved';
 import type {
   AiNewsSourceFilter,
+  FeedItem,
   FeedResult,
   GitHubCategory,
   GitHubMode,
@@ -78,7 +87,21 @@ export default function App() {
     ai: '',
     social: '',
     github: '',
+    saved: '',
   });
+  // Bookmarks/Library (Lot 1): local-first, works offline.
+  const [savedItems, setSavedItems] = useState<SavedItem[]>(() => loadSaved());
+  const handleToggleSave = useCallback((item: FeedItem) => {
+    setSavedItems((prev) => {
+      const next = toggleSaved(prev, item);
+      persistSaved(next);
+      return next;
+    });
+  }, []);
+  const checkSaved = useCallback(
+    (item: FeedItem) => isSavedItem(savedItems, item),
+    [savedItems]
+  );
   const [feedState, setFeedState] = useState<Record<string, FeedResult>>({});
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
@@ -116,6 +139,7 @@ export default function App() {
       range: GitHubTimeRange,
       forceRefresh: boolean = false
     ): Promise<FeedResult | null> => {
+      if (tab === 'saved') return null; // local library, no fetch
       const key = getCacheKey(tab, category, mode, range);
       const entry = getCachedFeedEntry(key);
       const stateResult = feedStateRef.current[key];
@@ -286,6 +310,7 @@ export default function App() {
   }, [aiLoaded, githubMode, githubRange, loadFeed]);
 
   const handleRefresh = useCallback(() => {
+    if (activeTab === 'saved') return;
     void loadFeed(activeTab, githubCategory, githubMode, githubRange, true);
   }, [activeTab, githubCategory, githubMode, githubRange, loadFeed]);
 
@@ -355,10 +380,20 @@ export default function App() {
     return filteredItems.filter((item) => !topIds.has(item.id));
   }, [filteredItems, todaysTop5]);
 
+  const savedFiltered = useMemo(
+    () => filterFeedItems(savedItems.map((entry) => entry.item), searchByTab.saved),
+    [savedItems, searchByTab.saved]
+  );
+
   const totalCount =
-    (currentFeed?.items.length ?? 0) +
-    (activeTab === 'social' ? currentFeed?.mastodonPosts?.length ?? 0 : 0);
-  const visibleCount = filteredItems.length + filteredMastodonPosts.length;
+    activeTab === 'saved'
+      ? savedItems.length
+      : (currentFeed?.items.length ?? 0) +
+        (activeTab === 'social' ? currentFeed?.mastodonPosts?.length ?? 0 : 0);
+  const visibleCount =
+    activeTab === 'saved'
+      ? savedFiltered.length
+      : filteredItems.length + filteredMastodonPosts.length;
 
   const showFullError =
     !isLoading &&
@@ -396,6 +431,7 @@ export default function App() {
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
         theme={themePreference}
+        savedCount={savedItems.length}
         onToggleTheme={() =>
           setThemePreference((t) => (t === 'system' ? 'light' : t === 'light' ? 'dark' : 'system'))
         }
@@ -517,6 +553,8 @@ export default function App() {
                   variant={activeTab !== 'github' && idx === 0 ? 'hero' : 'compact'}
                   nowMs={nowMs}
                   showInstallGuide={activeTab === 'github' && githubCategory === 'os'}
+                  saved={checkSaved(item)}
+                  onToggleSave={handleToggleSave}
                   hnDiscussionUrl={(() => {
                     if (activeTab !== 'ai') return undefined;
                     const discussion = findHnDiscussion(item, hnPool);
@@ -527,8 +565,19 @@ export default function App() {
             </div>
           )}
 
+          {activeTab === 'saved' && (
+            <SavedLibrary
+              savedItems={savedItems}
+              visibleItems={savedFiltered}
+              searchQuery={searchQuery}
+              nowMs={nowMs}
+              onToggleSave={handleToggleSave}
+              onClearSearch={() => handleSearchChange('')}
+            />
+          )}
+
           {!isLoading && activeTab === 'social' && filteredMastodonPosts.length > 0 && (
-            <MastodonPostsSection posts={filteredMastodonPosts} nowMs={nowMs} />
+            <MastodonPostsSection posts={filteredMastodonPosts} nowMs={nowMs} isSavedItem={checkSaved} onToggleSave={handleToggleSave} />
           )}
         </section>
       </main>
@@ -546,8 +595,94 @@ export default function App() {
         </div>
       </footer>
 
-      <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
+      <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} savedCount={savedItems.length} />
       <OfflineIndicator />
+    </div>
+  );
+}
+
+
+function SavedLibrary({
+  savedItems,
+  visibleItems,
+  searchQuery,
+  nowMs,
+  onToggleSave,
+  onClearSearch,
+}: {
+  savedItems: SavedItem[];
+  visibleItems: FeedItem[];
+  searchQuery: string;
+  nowMs: number;
+  onToggleSave: (item: FeedItem) => void;
+  onClearSearch: () => void;
+}) {
+  if (savedItems.length === 0) {
+    return (
+      <div className="mx-auto my-12 flex max-w-md flex-col items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center">
+        <Bookmark className="h-8 w-8 text-[var(--muted)]" aria-hidden="true" />
+        <h2 className="mt-3 text-base font-semibold text-[var(--text)]">Nothing saved yet</h2>
+        <p className="mt-1.5 text-sm text-[var(--text-2)]">
+          Tap <span className="font-semibold text-[var(--accent)]">Save</span> on any article,
+          repo or post and it will live here — on this device, available offline, no account.
+        </p>
+      </div>
+    );
+  }
+  const exportJson = () => {
+    const blob = new Blob([savedExportJson(savedItems)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pulseai-saved.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-[var(--text-2)]">
+          {savedItems.length} saved item{savedItems.length === 1 ? '' : 's'} · stored on this
+          device, works offline
+        </p>
+        <button
+          type="button"
+          onClick={exportJson}
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--accent)] transition-colors hover:border-[var(--accent)]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          Export JSON
+        </button>
+      </div>
+      {visibleItems.length === 0 ? (
+        <div className="mx-auto my-12 flex max-w-md flex-col items-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center">
+          <SearchX className="h-8 w-8 text-[var(--muted)]" aria-hidden="true" />
+          <h2 className="mt-3 text-base font-semibold text-[var(--text)]">No matching saved items</h2>
+          <p className="mt-1.5 text-sm text-[var(--text-2)]">
+            Nothing saved matches &ldquo;{searchQuery.trim()}&rdquo;.
+          </p>
+          <button
+            type="button"
+            onClick={onClearSearch}
+            className="mt-4 min-h-[40px] rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] px-4 text-xs font-semibold text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            Clear search
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {visibleItems.map((item, idx) => (
+            <FeedCard
+              key={`${item.url}-${idx}`}
+              item={item}
+              index={idx}
+              nowMs={nowMs}
+              saved
+              onToggleSave={onToggleSave}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
