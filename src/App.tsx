@@ -11,6 +11,7 @@ import { SkeletonGrid } from './components/SkeletonGrid';
 import { TodaysTop5 } from './components/TodaysTop5';
 import { InterestPicker } from './components/InterestPicker';
 import { SummarySheet } from './components/SummarySheet';
+import { AlertsPanel } from './components/AlertsPanel';
 import {
   cachedResultsBanner,
   getCachedFeed,
@@ -27,6 +28,15 @@ import {
   hnDiscussionUrl,
   selectTodaysTop5,
 } from './services/feeds';
+import {
+  dailyMarker,
+  loadAlertPrefs,
+  loadNotifiedUrls,
+  persistAlertPrefs,
+  persistNotifiedUrls,
+  selectAlertsToNotify,
+  type AlertPrefs,
+} from './services/alerts';
 import { briefingDigest } from './services/briefing';
 import { fetchSummary, type SummaryResult } from './services/summarize';
 import {
@@ -121,6 +131,12 @@ export default function App() {
   // AI summarizer (Lot 4): dormant until GEMINI_API_KEY is set server-side.
   const [summaryItem, setSummaryItem] = useState<FeedItem | null>(null);
   const [summaryResult, setSummaryResult] = useState<SummaryResult | 'loading'>('loading');
+  // Alerts (Lot 5): opt-in, off by default.
+  const [alertPrefs, setAlertPrefs] = useState<AlertPrefs>(() => loadAlertPrefs());
+  const handleAlertPrefsChange = useCallback((prefs: AlertPrefs) => {
+    setAlertPrefs(prefs);
+    persistAlertPrefs(prefs);
+  }, []);
   const handleSummarize = useCallback((item: FeedItem) => {
     setSummaryItem(item);
     setSummaryResult('loading');
@@ -410,6 +426,40 @@ export default function App() {
     return null;
   }, [todaysTop5, briefingRepos, nowMs]);
 
+  // Fire web notifications for fresh matches (Lot 5). First AI load of
+  // the session is the baseline — no notification burst on open.
+  const alertBaselineRef = useRef(false);
+  const aiFeedFetchedAt = feedState['ai']?.fetchedAt ?? null;
+  useEffect(() => {
+    if (!aiFeedFetchedAt) return;
+    if (!alertBaselineRef.current) {
+      alertBaselineRef.current = true;
+      return;
+    }
+    if (!alertPrefs.enabled || typeof Notification === 'undefined') return;
+    if (Notification.permission !== 'granted') return;
+    const items = feedState['ai']?.items ?? [];
+    const notified = loadNotifiedUrls();
+    const decision = selectAlertsToNotify(items, alertPrefs, notified, new Date());
+    if (decision.notify.length === 0) return;
+    for (const item of decision.notify) {
+      try {
+        const notification = new Notification(`PulseAI · ${item.sourceLabel}`, {
+          body: item.title,
+          tag: item.url,
+        });
+        notification.onclick = () => {
+          window.open(item.url, '_blank', 'noopener,noreferrer');
+          notification.close();
+        };
+      } catch { /* notification construction can throw on some browsers */ }
+      notified.add(item.url);
+    }
+    if (alertPrefs.frequency === 'daily') notified.add(dailyMarker());
+    persistNotifiedUrls(notified);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiFeedFetchedAt]);
+
   const hnPool = useMemo(() => {
     const pool = [
       ...(feedState['social']?.items ?? []),
@@ -638,6 +688,9 @@ export default function App() {
             </div>
           )}
 
+          {activeTab === 'saved' && (
+            <AlertsPanel prefs={alertPrefs} onChange={handleAlertPrefsChange} />
+          )}
           {activeTab === 'saved' && (
             <SavedLibrary
               savedItems={savedItems}
