@@ -77,10 +77,10 @@ export default async function handler(req, res) {
     return;
   }
 
-  // Model IDs get retired; discover a live Flash model from the API
-  // itself (using the server key) instead of hard-coding one that 404s.
-  let model = process.env.GEMINI_MODEL || '';
-  if (!model) {
+  // Model IDs get retired / overloaded; discover live Flash models
+  // from the API itself and try them in order until one answers.
+  let models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : [];
+  if (!models.length) {
     try {
       const listRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
         headers: { 'x-goog-api-key': apiKey },
@@ -88,15 +88,16 @@ export default async function handler(req, res) {
       });
       if (listRes.ok) {
         const list = await listRes.json();
-        const candidates = (list.models ?? []).filter(
-          (m) => (m.supportedGenerationMethods ?? []).includes('generateContent')
-        );
-        const flash = candidates.find((m) => /flash/i.test(m.name) && !/image|tts|audio|live/i.test(m.name));
-        model = (flash ?? candidates[0])?.name?.replace(/^models\//, '') ?? '';
+        const names = (list.models ?? [])
+          .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+          .map((m) => m.name.replace(/^models\//, ''))
+          .filter((n) => /flash/i.test(n) && !/image|tts|audio|live|embedding/i.test(n));
+        const score = (n) => (/preview|exp/i.test(n) ? 2 : 0) + (/lite/i.test(n) ? 0 : 1);
+        models = names.sort((a, b) => score(a) - score(b)).slice(0, 4);
       }
     } catch { /* fall through to default below */ }
   }
-  if (!model) model = 'gemini-2.5-flash';
+  if (!models.length) models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
   const prompt = [
     'You summarize a tech news item for the PulseAI app.',
     'Use ONLY the title and snippet below. Do NOT invent facts, numbers,',
@@ -113,7 +114,9 @@ export default async function handler(req, res) {
   ].join('\n');
 
   try {
-    const upstream = await fetch(
+    let upstream = null;
+    for (const model of models) {
+      upstream = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: 'POST',
@@ -131,9 +134,11 @@ export default async function handler(req, res) {
         }),
         signal: AbortSignal.timeout(20000),
       }
-    );
-    if (!upstream.ok) {
-      res.status(502).json({ error: 'upstream_error', message: `AI provider returned ${upstream.status}` });
+      );
+      if (upstream.ok) break;
+    }
+    if (!upstream || !upstream.ok) {
+      res.status(502).json({ error: 'upstream_error', message: `AI provider returned ${upstream ? upstream.status : 'no response'}` });
       return;
     }
     const payload = await upstream.json();
