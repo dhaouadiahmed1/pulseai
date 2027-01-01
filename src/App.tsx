@@ -1,4 +1,4 @@
-import { Bookmark, Download, SearchX } from 'lucide-react';
+import { Bookmark, Download, SearchX, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FullErrorState, PartialErrorBanner } from './components/ErrorNotice';
 import { FeedCard } from './components/FeedCard';
@@ -10,6 +10,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SkeletonGrid } from './components/SkeletonGrid';
 import { TodaysTop5 } from './components/TodaysTop5';
 import { InterestPicker } from './components/InterestPicker';
+import { SummarySheet } from './components/SummarySheet';
 import {
   cachedResultsBanner,
   getCachedFeed,
@@ -26,6 +27,8 @@ import {
   hnDiscussionUrl,
   selectTodaysTop5,
 } from './services/feeds';
+import { briefingDigest } from './services/briefing';
+import { fetchSummary, type SummaryResult } from './services/summarize';
 import {
   boostByInterests,
   loadInterests,
@@ -114,6 +117,14 @@ export default function App() {
   const handleInterestsChange = useCallback((ids: string[]) => {
     setInterests(ids);
     persistInterests(ids);
+  }, []);
+  // AI summarizer (Lot 4): dormant until GEMINI_API_KEY is set server-side.
+  const [summaryItem, setSummaryItem] = useState<FeedItem | null>(null);
+  const [summaryResult, setSummaryResult] = useState<SummaryResult | 'loading'>('loading');
+  const handleSummarize = useCallback((item: FeedItem) => {
+    setSummaryItem(item);
+    setSummaryResult('loading');
+    void fetchSummary(item).then(setSummaryResult);
   }, []);
   const [feedState, setFeedState] = useState<Record<string, FeedResult>>({});
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
@@ -378,6 +389,27 @@ export default function App() {
 
   // HN items already loaded (AI News HN source + Social front page) for
   // the "Also discussed on Hacker News" badge — no extra fetches.
+  const briefingRepos = useMemo(() => {
+    const pool = [
+      ...(feedState[getCacheKey('github', 'ai', githubMode, githubRange)]?.items ?? []),
+      ...(feedState[getCacheKey('github', 'coding', githubMode, githubRange)]?.items ?? []),
+    ];
+    const seen = new Set<string>();
+    return pool.filter((r) => (seen.has(r.url) ? false : (seen.add(r.url), true))).slice(0, 5);
+  }, [feedState, githubMode, githubRange]);
+
+  const handleAiIntro = useCallback(async (): Promise<string | 'not_configured' | null> => {
+    const result = await fetchSummary({
+      title: 'PulseAI daily briefing',
+      description: briefingDigest(todaysTop5, briefingRepos),
+      url: `https://pulseai-phi-seven.vercel.app/#briefing-${new Date(nowMs).toISOString().slice(0, 10)}`,
+      sourceLabel: 'PulseAI',
+    });
+    if (result.status === 'ok') return result.summary.short;
+    if (result.status === 'not_configured') return 'not_configured';
+    return null;
+  }, [todaysTop5, briefingRepos, nowMs]);
+
   const hnPool = useMemo(() => {
     const pool = [
       ...(feedState['social']?.items ?? []),
@@ -509,7 +541,7 @@ export default function App() {
           )}
 
           {!isLoading && todaysTop5.length > 0 && (
-            <TodaysTop5 items={todaysTop5} nowMs={nowMs} />
+            <TodaysTop5 items={todaysTop5} nowMs={nowMs} trendingRepos={briefingRepos} onAiIntro={handleAiIntro} />
           )}
 
           {!isLoading && activeTab === 'social' && mastodonTags.length > 0 && (
@@ -583,6 +615,19 @@ export default function App() {
                     (activeTab === 'ai' || activeTab === 'github') &&
                     matchesInterests(item, interests)
                   }
+                  extraActions={
+                    activeTab === 'ai' || activeTab === 'social' ? (
+                      <button
+                        type="button"
+                        aria-label={`AI summary: ${item.title}`}
+                        onClick={() => handleSummarize(item)}
+                        className="relative z-10 inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12.5px] font-semibold text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        Summarize
+                      </button>
+                    ) : undefined
+                  }
                   hnDiscussionUrl={(() => {
                     if (activeTab !== 'ai') return undefined;
                     const discussion = findHnDiscussion(item, hnPool);
@@ -623,6 +668,13 @@ export default function App() {
         </div>
       </footer>
 
+      {summaryItem && (
+        <SummarySheet
+          item={summaryItem}
+          result={summaryResult}
+          onClose={() => setSummaryItem(null)}
+        />
+      )}
       <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} savedCount={savedItems.length} />
       <OfflineIndicator />
     </div>
