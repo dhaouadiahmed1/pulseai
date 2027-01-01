@@ -39,6 +39,12 @@ export interface FeedItem {
   coverImage?: string;
   topics?: string[];
   domain?: string;
+  // GitHub project intelligence (Lot 3): all from the search payload,
+  // no per-repo API calls.
+  license?: string; // SPDX id, e.g. MIT / Apache-2.0
+  pushedAt?: number; // last push, ms
+  openIssues?: number;
+  archived?: boolean;
 }
 
 export interface MastodonTag {

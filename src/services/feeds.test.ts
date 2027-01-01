@@ -1185,3 +1185,63 @@ test('last targeted lot 30 Dec: blood name-family burst capped, established reac
   const ranked = rankGitHubRepos(blood, 'new', NOW);
   assert.equal(ranked.filter((i) => /blood/i.test(i.title)).length, 2);
 });
+
+test('Lot 3: parseGitHubRepos keeps license/pushed/issues/archived from search payload', () => {
+  const repos = parseGitHubRepos(
+    {
+      items: [
+        {
+          id: 1,
+          full_name: 'dev/tool',
+          html_url: 'https://github.com/dev/tool',
+          description: 'A tool',
+          stargazers_count: 500,
+          forks_count: 40,
+          language: 'Rust',
+          topics: ['cli'],
+          created_at: '2026-12-01T00:00:00Z',
+          pushed_at: '2026-12-30T00:00:00Z',
+          open_issues_count: 17,
+          archived: false,
+          license: { spdx_id: 'Apache-2.0', name: 'Apache License 2.0' },
+          owner: { login: 'dev' },
+        },
+        {
+          id: 2,
+          full_name: 'dev/old',
+          html_url: 'https://github.com/dev/old',
+          description: 'Old',
+          stargazers_count: 300,
+          forks_count: 10,
+          created_at: '2026-12-01T00:00:00Z',
+          pushed_at: '2025-01-01T00:00:00Z',
+          archived: true,
+          license: { spdx_id: 'NOASSERTION' },
+          owner: { login: 'dev' },
+        },
+      ],
+    },
+    'active'
+  );
+  assert.equal(repos[0].license, 'Apache-2.0');
+  assert.equal(repos[0].openIssues, 17);
+  assert.equal(repos[0].archived, undefined);
+  assert.ok((repos[0].pushedAt ?? 0) > 0);
+  assert.equal(repos[1].license, undefined); // NOASSERTION is not a license
+  assert.equal(repos[1].archived, true);
+});
+
+test('Lot 3: maintenanceSignal + repoLevel are conservative', async () => {
+  const { maintenanceSignal, repoLevel } = await import('./feeds');
+  const now = Date.UTC(2027, 0, 1);
+  assert.equal(maintenanceSignal({ pushedAt: now - 5 * 86_400_000 }, now), 'active');
+  assert.equal(maintenanceSignal({ pushedAt: now - 200 * 86_400_000 }, now), 'quiet');
+  assert.equal(maintenanceSignal({ archived: true, pushedAt: now }, now), 'archived');
+  assert.equal(maintenanceSignal({}, now), null);
+  assert.equal(
+    repoLevel({ title: 'a/b', description: 'A beginner-friendly tutorial', topics: [] }),
+    'beginner'
+  );
+  assert.equal(repoLevel({ title: 'a/b', description: 'fast', topics: ['kernel'] }), 'advanced');
+  assert.equal(repoLevel({ title: 'a/b', description: 'A normal app', topics: ['android'] }), null);
+});

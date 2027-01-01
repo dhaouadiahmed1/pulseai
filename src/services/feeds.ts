@@ -137,6 +137,9 @@ interface GitHubRepo {
   created_at?: string;
   pushed_at?: string;
   updated_at?: string;
+  open_issues_count?: number;
+  archived?: boolean;
+  license?: { spdx_id?: string | null; name?: string | null } | null;
   owner?: {
     login?: string;
     avatar_url?: string;
@@ -430,9 +433,58 @@ export function parseGitHubRepos(
       ownerLogin: repo.owner?.login ?? undefined,
       // All topics kept for category scoring; the card slices to 4.
       topics: Array.isArray(repo.topics) ? repo.topics : [],
+      // Project intelligence (Lot 3) straight from the search payload.
+      license:
+        repo.license?.spdx_id && repo.license.spdx_id !== 'NOASSERTION'
+          ? repo.license.spdx_id
+          : undefined,
+      pushedAt: parseDateMs(repo.pushed_at) || undefined,
+      openIssues:
+        typeof repo.open_issues_count === 'number' ? repo.open_issues_count : undefined,
+      archived: repo.archived === true ? true : undefined,
     });
   }
   return results;
+}
+
+export type MaintenanceSignal = 'active' | 'quiet' | 'archived';
+
+/**
+ * Maintenance badge from search-payload fields only (Lot 3):
+ * archived flag wins; pushed within 45 days = Active; older = Quiet.
+ * Unknown push date = no badge (never guess).
+ */
+export function maintenanceSignal(
+  item: Pick<FeedItem, 'archived' | 'pushedAt'>,
+  nowMs: number = Date.now()
+): MaintenanceSignal | null {
+  if (item.archived) return 'archived';
+  if (!item.pushedAt) return null;
+  return nowMs - item.pushedAt <= 45 * 86_400_000 ? 'active' : 'quiet';
+}
+
+export type RepoLevel = 'beginner' | 'advanced';
+
+/**
+ * Conservative difficulty label (Lot 3): only when the repo itself
+ * signals it (beginner/tutorial topics or wording; kernel/compiler/
+ * internals topics). Everything else gets NO label — a guessed
+ * "intermediate" on every card would be junk, so we omit it.
+ */
+export function repoLevel(
+  item: Pick<FeedItem, 'title' | 'description' | 'topics'>
+): RepoLevel | null {
+  const topics = (item.topics ?? []).map((t) => t.toLowerCase());
+  const text = `${item.title} ${item.description}`.toLowerCase();
+  const beginnerTopics = ['beginner', 'beginner-friendly', 'tutorial', 'tutorials', 'learning', 'learn', 'education', 'first-contributions', 'good-first-issue'];
+  if (
+    topics.some((t) => beginnerTopics.includes(t)) ||
+    /\b(beginner[- ]friendly|for beginners|learn(ing)? (to|how)|tutorial)\b/.test(text)
+  )
+    return 'beginner';
+  const advancedTopics = ['kernel', 'compiler', 'operating-system', 'driver', 'drivers', 'firmware', 'internals', 'virtualization', 'hypervisor', 'bootloader'];
+  if (topics.some((t) => advancedTopics.includes(t))) return 'advanced';
+  return null;
 }
 
 // Anti-domination (Jarvis audit, 28 Dec 2026): one owner (blood-lang) held

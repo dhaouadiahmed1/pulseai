@@ -1,6 +1,8 @@
 import {
   ArrowUp,
   Bookmark,
+  CircleDot,
+  Scale,
   ChevronDown,
   Download,
   ExternalLink,
@@ -16,6 +18,7 @@ import type { FeedItem } from '../types';
 import { getLanguageColor, SOURCE_STYLES } from '../utils/colors';
 import { formatCompactNumber, formatRelativeTime } from '../utils/format';
 import { fetchInstallGuide, type InstallGuide } from '../services/installGuide';
+import { maintenanceSignal, repoLevel } from '../services/feeds';
 
 interface FeedCardProps {
   item: FeedItem;
@@ -292,6 +295,57 @@ export function FeedCard({
               {item.language}
             </span>
           )}
+          {item.license && (
+            <span className="inline-flex items-center gap-1" title={`License: ${item.license}`}>
+              <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+              {item.license}
+            </span>
+          )}
+          {typeof item.openIssues === 'number' && (
+            <span className="inline-flex items-center gap-1" title="Open issues">
+              <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
+              {formatCompactNumber(item.openIssues)}
+            </span>
+          )}
+          {(() => {
+            const signal = maintenanceSignal(item, nowMs);
+            if (!signal) return null;
+            const label = signal === 'active' ? 'Active' : signal === 'quiet' ? 'Quiet' : 'Archived';
+            const pushed = item.pushedAt ? formatRelativeTime(item.pushedAt, nowMs) : '';
+            return (
+              <span
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                  signal === 'active'
+                    ? 'bg-[var(--accent)]/14 text-[var(--accent)]'
+                    : 'bg-[var(--surface-2)] text-[var(--text-2)]'
+                }`}
+                title={
+                  signal === 'archived'
+                    ? 'This repository is archived (read-only)'
+                    : `Last push ${pushed} ago`
+                }
+              >
+                {label}
+                {signal !== 'archived' && pushed ? ` · pushed ${pushed}` : ''}
+              </span>
+            );
+          })()}
+          {(() => {
+            const level = repoLevel(item);
+            if (!level) return null;
+            return (
+              <span
+                className="inline-flex items-center rounded-md bg-[var(--surface-2)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--text-2)]"
+                title={
+                  level === 'beginner'
+                    ? 'The project signals it is beginner-friendly (topics/description)'
+                    : 'Low-level project (kernel/compiler/driver topics) — advanced'
+                }
+              >
+                {level === 'beginner' ? 'Beginner-friendly' : 'Advanced'}
+              </span>
+            );
+          })()}
         </>
       ) : isMastodon ? (
         <>
