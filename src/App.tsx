@@ -9,6 +9,7 @@ import { MastodonPostsSection, MastodonTagsRow } from './components/MastodonTren
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SkeletonGrid } from './components/SkeletonGrid';
 import { TodaysTop5 } from './components/TodaysTop5';
+import { InterestPicker } from './components/InterestPicker';
 import {
   cachedResultsBanner,
   getCachedFeed,
@@ -25,6 +26,12 @@ import {
   hnDiscussionUrl,
   selectTodaysTop5,
 } from './services/feeds';
+import {
+  boostByInterests,
+  loadInterests,
+  matchesInterests,
+  persistInterests,
+} from './services/interests';
 import {
   isSaved as isSavedItem,
   loadSaved,
@@ -102,6 +109,12 @@ export default function App() {
     (item: FeedItem) => isSavedItem(savedItems, item),
     [savedItems]
   );
+  // Interests (Lot 2): opt-in, local-only, boost-only ranking.
+  const [interests, setInterests] = useState<string[]>(() => loadInterests());
+  const handleInterestsChange = useCallback((ids: string[]) => {
+    setInterests(ids);
+    persistInterests(ids);
+  }, []);
   const [feedState, setFeedState] = useState<Record<string, FeedResult>>({});
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
@@ -375,10 +388,17 @@ export default function App() {
 
   // Top 5 stories don't repeat verbatim in the feed below (Jarvis Lot 1).
   const displayItems = useMemo(() => {
-    if (todaysTop5.length === 0) return filteredItems;
-    const topIds = new Set(todaysTop5.map((i) => i.id));
-    return filteredItems.filter((item) => !topIds.has(item.id));
-  }, [filteredItems, todaysTop5]);
+    const base =
+      todaysTop5.length === 0
+        ? filteredItems
+        : filteredItems.filter((item) => !new Set(todaysTop5.map((i) => i.id)).has(item.id));
+    // Interest boost applies to AI News + GitHub only, and never while
+    // searching (search results stay in feed order).
+    if ((activeTab === 'ai' || activeTab === 'github') && !searchQuery.trim()) {
+      return boostByInterests(base, interests);
+    }
+    return base;
+  }, [filteredItems, todaysTop5, activeTab, searchQuery, interests]);
 
   const savedFiltered = useMemo(
     () => filterFeedItems(savedItems.map((entry) => entry.item), searchByTab.saved),
@@ -484,6 +504,10 @@ export default function App() {
             <PartialErrorBanner errors={currentFeed.errors} onRetry={handleRefresh} />
           )}
 
+          {(activeTab === 'ai' || activeTab === 'github' || activeTab === 'saved') && (
+            <InterestPicker selected={interests} onChange={handleInterestsChange} />
+          )}
+
           {!isLoading && todaysTop5.length > 0 && (
             <TodaysTop5 items={todaysTop5} nowMs={nowMs} />
           )}
@@ -555,6 +579,10 @@ export default function App() {
                   showInstallGuide={activeTab === 'github' && githubCategory === 'os'}
                   saved={checkSaved(item)}
                   onToggleSave={handleToggleSave}
+                  forYou={
+                    (activeTab === 'ai' || activeTab === 'github') &&
+                    matchesInterests(item, interests)
+                  }
                   hnDiscussionUrl={(() => {
                     if (activeTab !== 'ai') return undefined;
                     const discussion = findHnDiscussion(item, hnPool);
