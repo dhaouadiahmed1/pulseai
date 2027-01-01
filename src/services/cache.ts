@@ -34,8 +34,8 @@ import {
 export const GITHUB_CACHE_TTL_MS = 45 * 60 * 1000;
 export const STALE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-const STORAGE_PREFIX = 'pulseai-feed-cache:v2:';
-const LEGACY_STORAGE_PREFIXES = ['pulseai-feed-cache:v1:'];
+const STORAGE_PREFIX = 'pulseai-feed-cache:v3:';
+const LEGACY_STORAGE_PREFIXES = ['pulseai-feed-cache:v1:', 'pulseai-feed-cache:v2:'];
 
 const memoryCache = new Map<string, CacheEntry>();
 

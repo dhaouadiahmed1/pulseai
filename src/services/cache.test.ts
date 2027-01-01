@@ -142,7 +142,7 @@ test('persisted entry from before a deploy is re-filtered on load (Jarvis 31 Dec
     result: { items: [spam, legit], errors: [], fetchedAt: NOW },
     expiresAt: NOW + GITHUB_CACHE_TTL_MS,
   };
-  store.setItem(`pulseai-feed-cache:v2:${key}`, JSON.stringify(entry));
+  store.setItem(`pulseai-feed-cache:v3:${key}`, JSON.stringify(entry));
 
   const loaded = getCachedFeedEntry(key, NOW + 60_000);
   assert.deepEqual(loaded?.result.items.map((i) => i.title), ['real-dev/legit-app']);

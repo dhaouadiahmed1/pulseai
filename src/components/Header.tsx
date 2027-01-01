@@ -178,11 +178,11 @@ function TabList({
                   }`
             }
           >
-            <span className="relative inline-flex shrink-0">
+            <span className={`relative inline-flex shrink-0 ${id === 'saved' && savedCount > 0 ? 'mr-2.5' : ''}`}>
               <Icon className={variant === 'header' ? 'h-4 w-4 shrink-0' : 'h-5 w-5 shrink-0'} aria-hidden="true" />
               {id === 'saved' && savedCount > 0 && (
                 <span
-                  className="absolute -right-2.5 -top-1.5 inline-flex min-h-[16px] min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[10px] font-bold tabular-nums text-[var(--on-accent)]"
+                  className="absolute -right-3 -top-2 inline-flex ring-2 ring-[var(--canvas)] min-h-[16px] min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[10px] font-bold tabular-nums text-[var(--on-accent)]"
                   aria-label={`${savedCount} saved items`}
                 >
                   {savedCount > 99 ? '99+' : savedCount}
