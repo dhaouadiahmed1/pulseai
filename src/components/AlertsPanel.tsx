@@ -1,6 +1,7 @@
 import { Bell, BellOff, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import type { AlertPrefs } from '../services/alerts';
+import { isNativeApp, notificationsSupported, requestNotificationPermission } from '../services/notify';
 
 interface AlertsPanelProps {
   prefs: AlertPrefs;
@@ -10,22 +11,24 @@ interface AlertsPanelProps {
 /**
  * Smart notifications settings (Lot 5). Opt-in only: the browser
  * permission prompt fires only when the user turns alerts on here.
- * Web/PWA notifications work while PulseAI is open/backgrounded; the
- * Android APK has no native notification plugin yet, which the panel
- * states plainly instead of pretending.
+ * Web/PWA uses the Notification API; the Android APK uses the
+ * Capacitor local-notifications plugin for real system notifications.
  */
 export function AlertsPanel({ prefs, onChange }: AlertsPanelProps) {
   const [open, setOpen] = useState(false);
   const [keywordDraft, setKeywordDraft] = useState('');
-  const [permission, setPermission] = useState<string>(
-    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
-  );
-  const supported = typeof Notification !== 'undefined';
+  const [permission, setPermission] = useState<string>('default');
+  const supported = notificationsSupported();
+  const native = isNativeApp();
 
   const setEnabled = async (enabled: boolean) => {
-    if (enabled && supported && Notification.permission === 'default') {
-      const result = await Notification.requestPermission();
+    if (enabled && supported) {
+      const result = await requestNotificationPermission();
       setPermission(result);
+      if (result !== 'granted') {
+        onChange({ ...prefs, enabled: false });
+        return;
+      }
     }
     onChange({ ...prefs, enabled });
   };
@@ -81,8 +84,12 @@ export function AlertsPanel({ prefs, onChange }: AlertsPanelProps) {
               <span className="block text-[12.5px] font-normal text-[var(--text-2)]">
                 {supported
                   ? permission === 'denied'
-                    ? 'Notifications are blocked in your browser settings — allow them there first.'
-                    : 'While PulseAI is open or in the background (web/PWA).'
+                    ? native
+                      ? 'Notifications are blocked for PulseAI — allow them in Android Settings > Apps > PulseAI > Notifications.'
+                      : 'Notifications are blocked in your browser settings — allow them there first.'
+                    : native
+                      ? 'Real Android system notifications from the PulseAI app.'
+                      : 'While PulseAI is open or in the background (web/PWA).'
                   : 'This browser does not support notifications.'}
               </span>
             </span>
@@ -183,8 +190,9 @@ export function AlertsPanel({ prefs, onChange }: AlertsPanelProps) {
           </div>
 
           <p className="text-[12.5px] leading-snug text-[var(--text-2)]">
-            Android app note: settings save here, but system notifications in the APK need a
-            native plugin build that PulseAI does not have yet — web/PWA notifications work now.
+            {native
+              ? 'Android app: notifications fire as real system notifications when new matching stories arrive while PulseAI checks feeds.'
+              : 'Web/PWA: notifications fire while PulseAI is open or in the background. The Android app uses real system notifications.'}
           </p>
         </div>
       )}

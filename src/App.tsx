@@ -37,6 +37,7 @@ import {
   selectAlertsToNotify,
   type AlertPrefs,
 } from './services/alerts';
+import { showNotification } from './services/notify';
 import { briefingDigest } from './services/briefing';
 import { fetchSummary, type SummaryResult } from './services/summarize';
 import {
@@ -436,23 +437,13 @@ export default function App() {
       alertBaselineRef.current = true;
       return;
     }
-    if (!alertPrefs.enabled || typeof Notification === 'undefined') return;
-    if (Notification.permission !== 'granted') return;
+    if (!alertPrefs.enabled) return;
     const items = feedState['ai']?.items ?? [];
     const notified = loadNotifiedUrls();
     const decision = selectAlertsToNotify(items, alertPrefs, notified, new Date());
     if (decision.notify.length === 0) return;
     for (const item of decision.notify) {
-      try {
-        const notification = new Notification(`PulseAI · ${item.sourceLabel}`, {
-          body: item.title,
-          tag: item.url,
-        });
-        notification.onclick = () => {
-          window.open(item.url, '_blank', 'noopener,noreferrer');
-          notification.close();
-        };
-      } catch { /* notification construction can throw on some browsers */ }
+      void showNotification(`PulseAI · ${item.sourceLabel}`, item.title, item.url);
       notified.add(item.url);
     }
     if (alertPrefs.frequency === 'daily') notified.add(dailyMarker());
