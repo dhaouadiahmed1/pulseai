@@ -77,7 +77,26 @@ export default async function handler(req, res) {
     return;
   }
 
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  // Model IDs get retired; discover a live Flash model from the API
+  // itself (using the server key) instead of hard-coding one that 404s.
+  let model = process.env.GEMINI_MODEL || '';
+  if (!model) {
+    try {
+      const listRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+        headers: { 'x-goog-api-key': apiKey },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (listRes.ok) {
+        const list = await listRes.json();
+        const candidates = (list.models ?? []).filter(
+          (m) => (m.supportedGenerationMethods ?? []).includes('generateContent')
+        );
+        const flash = candidates.find((m) => /flash/i.test(m.name) && !/image|tts|audio|live/i.test(m.name));
+        model = (flash ?? candidates[0])?.name?.replace(/^models\//, '') ?? '';
+      }
+    } catch { /* fall through to default below */ }
+  }
+  if (!model) model = 'gemini-2.5-flash';
   const prompt = [
     'You summarize a tech news item for the PulseAI app.',
     'Use ONLY the title and snippet below. Do NOT invent facts, numbers,',
