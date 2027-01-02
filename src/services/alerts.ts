@@ -4,11 +4,10 @@ import type { FeedItem } from '../types';
  * Smart notifications (Lot 5, ChatGPT audit 1 Jan 2027).
  *
  * Opt-in only, off by default, permission requested only when the
- * user enables alerts. Web/PWA uses the Notification API while the
- * app is open or backgrounded. The Android APK has no native
- * local-notifications plugin (adding one needs a native rebuild +
- * workflow change), so in the APK alerts settings are stored but
- * system notifications do not fire yet — the UI says so plainly.
+ * user enables alerts. Android APK: real system notifications via
+ * @capacitor/local-notifications, plus a scheduled 08:00 daily
+ * briefing that fires while closed. Keyword alerts fire when the
+ * app checks feeds (no background fetch). Web/PWA: Notification API.
  */
 export const ALERTS_STORAGE_KEY = 'pulseai-alerts:v1';
 export const NOTIFIED_STORAGE_KEY = 'pulseai-alerts-notified:v1';

@@ -82,3 +82,34 @@ export async function showNotification(title: string, body: string, url?: string
     return false;
   }
 }
+
+const DAILY_BRIEFING_ID = 900001;
+
+/**
+ * Schedule (or cancel) the daily briefing notification at 08:00 local.
+ * Native only: Android delivers it even when PulseAI is closed.
+ * Keyword alerts still need the app to check feeds — no background fetch.
+ */
+export async function syncDailyBriefingSchedule(enabled: boolean): Promise<boolean> {
+  if (!isNativeApp()) return false;
+  try {
+    const { LocalNotifications } = await import('@capacitor/local-notifications');
+    await LocalNotifications.cancel({ notifications: [{ id: DAILY_BRIEFING_ID }] });
+    if (!enabled) return true;
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') return false;
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: DAILY_BRIEFING_ID,
+          title: 'PulseAI daily briefing',
+          body: "Today's top AI stories and trending GitHub projects are ready.",
+          schedule: { on: { hour: 8, minute: 0 }, allowWhileIdle: true },
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}

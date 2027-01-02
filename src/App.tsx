@@ -37,7 +37,7 @@ import {
   selectAlertsToNotify,
   type AlertPrefs,
 } from './services/alerts';
-import { showNotification } from './services/notify';
+import { showNotification, syncDailyBriefingSchedule } from './services/notify';
 import { briefingDigest } from './services/briefing';
 import { fetchSummary, type SummaryResult } from './services/summarize';
 import {
@@ -442,14 +442,25 @@ export default function App() {
     const notified = loadNotifiedUrls();
     const decision = selectAlertsToNotify(items, alertPrefs, notified, new Date());
     if (decision.notify.length === 0) return;
-    for (const item of decision.notify) {
-      void showNotification(`PulseAI · ${item.sourceLabel}`, item.title, item.url);
-      notified.add(item.url);
-    }
-    if (alertPrefs.frequency === 'daily') notified.add(dailyMarker());
-    persistNotifiedUrls(notified);
+    // Delivery tracking (2.1-A): only mark an alert notified after the
+    // notification service confirms it. Failures stay eligible next check.
+    void (async () => {
+      let delivered = 0;
+      for (const item of decision.notify) {
+        const ok = await showNotification(`PulseAI · ${item.sourceLabel}`, item.title, item.url);
+        if (ok) { notified.add(item.url); delivered++; }
+      }
+      if (delivered > 0 && alertPrefs.frequency === 'daily') notified.add(dailyMarker());
+      if (delivered > 0) persistNotifiedUrls(notified);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiFeedFetchedAt]);
+
+  // Closed-app daily briefing (2.1-A): native scheduled notification
+  // fires even when PulseAI is closed; synced whenever prefs change.
+  useEffect(() => {
+    void syncDailyBriefingSchedule(alertPrefs.enabled);
+  }, [alertPrefs.enabled]);
 
   const hnPool = useMemo(() => {
     const pool = [
